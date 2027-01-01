@@ -1,0 +1,319 @@
+/* src/client/views/UniverseView.css
+ * The panels laid over the star chart: where you are and the search on top,
+ * the project list and the note card in the middle, the hint and the camera
+ * buttons at the bottom. Only the panels take the pointer; everywhere else it
+ * reaches the chart underneath.
+ */
+
+.universe {
+  position:             relative;
+  width:                100%;
+  height:               100%;
+  overflow:             hidden;
+  background:           var(--bg);
+  color:                var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.universe-canvas {
+  position:     absolute;
+  inset:        0;
+  display:      block;
+  width:        100%;
+  height:       100%;
+  touch-action: none;
+  cursor:       grab;
+}
+
+.universe-overlay {
+  position:       absolute;
+  inset:          0;
+  display:        flex;
+  flex-direction: column;
+  gap:            10px;
+  padding:        0 16px 14px;
+  pointer-events: none;
+}
+
+.universe-row {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         8px 12px;
+}
+
+.universe-foot {
+  align-items:     flex-end;
+  justify-content: space-between;
+  gap:             8px 20px;
+}
+
+.universe-middle {
+  display:         flex;
+  flex:            1;
+  flex-wrap:       wrap;
+  align-items:     flex-start;
+  justify-content: space-between;
+  gap:             10px;
+  min-height:      0;
+}
+
+.universe-panel {
+  border:         1px solid var(--border);
+  background:     color-mix(in srgb, var(--bg) 86%, transparent);
+  pointer-events: auto;
+}
+
+[data-theme="light"] .universe-panel {
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+
+/* Anything that can be pressed. */
+.universe-chip {
+  border:     0;
+  background: transparent;
+  color:      inherit;
+  font:       inherit;
+  cursor:     pointer;
+  transition: transform 0.12s ease;
+}
+
+.universe-chip:hover {
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--text-muted) 18%, transparent);
+}
+
+.universe-chip:active {
+  transform: scale(0.97);
+}
+
+.universe-chip:focus-visible,
+.universe-button:focus-visible,
+.universe-search input:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .universe-chip { transition: none; }
+}
+
+.universe-crumbs {
+  display:       flex;
+  flex-wrap:     wrap;
+  align-items:   center;
+  gap:           2px;
+  margin-right:  auto;
+  min-height:    40px;
+  padding:       3px 4px;
+  border-radius: var(--radius-full);
+  color:         var(--text-muted);
+}
+
+.universe-crumb {
+  min-height:    32px;
+  padding:       0 10px;
+  border-radius: var(--radius-full);
+  color:         var(--text);
+  font-weight:   500;
+}
+
+.universe-crumb:first-child {
+  padding:    0 12px;
+  background: var(--surface-active);
+}
+
+.universe-search {
+  display:       flex;
+  align-items:   center;
+  gap:           8px;
+  flex:          0 1 280px;
+  min-width:     180px;
+  height:        40px;
+  padding:       0 14px;
+  border-radius: var(--radius-full);
+}
+
+.universe-search input {
+  flex:           1;
+  min-width:      0;
+  height:         32px;
+  border:         0;
+  outline-offset: 4px;
+  background:     transparent;
+  color:          inherit;
+  font:           inherit;
+}
+
+.universe-search input::placeholder {
+  color:   inherit;
+  opacity: 0.62;
+}
+
+.universe-search-count {
+  color:       var(--text-muted);
+  font-size:   13px;
+  white-space: nowrap;
+}
+
+.universe-projects {
+  display:        flex;
+  flex-direction: column;
+  width:          186px;
+  max-height:     100%;
+  padding:        5px;
+  border-radius:  14px;
+  overflow-y:     auto;
+}
+
+/* A row in the project list or in the card's lists. */
+.universe-item {
+  display:       flex;
+  flex-shrink:   0;
+  align-items:   center;
+  gap:           8px;
+  min-height:    34px;
+  padding:       0 10px;
+  border-radius: 10px;
+  text-align:    left;
+}
+
+.universe-item[aria-current] {
+  background: var(--surface-active);
+}
+
+.universe-item-name {
+  flex:          1;
+  overflow:      hidden;
+  text-overflow: ellipsis;
+  white-space:   nowrap;
+}
+
+.universe-item-note {
+  color:     var(--text-muted);
+  font-size: 12px;
+}
+
+.universe-card {
+  display:        flex;
+  flex-direction: column;
+  width:          296px;
+  max-width:      100%;
+  max-height:     100%;
+  padding:        14px 16px 12px;
+  border-radius:  14px;
+  overflow-y:     auto;
+}
+
+.universe-card-meta {
+  display:     flex;
+  align-items: center;
+  gap:         8px;
+  min-height:  28px;
+  color:       var(--text-muted);
+  font-size:   13px;
+}
+
+.universe-card-close {
+  display:         flex;
+  flex-shrink:     0;
+  align-items:     center;
+  justify-content: center;
+  width:           32px;
+  height:          32px;
+  margin:          -4px -8px 0 auto;
+  border-radius:   50%;
+}
+
+.universe-card-title {
+  margin:         2px 0 4px;
+  font-size:      21px;
+  font-weight:    500;
+  line-height:    1.2;
+  letter-spacing: -0.01em;
+}
+
+.universe-card-changed,
+.universe-card-head,
+.universe-hint {
+  color:     var(--text-muted);
+  font-size: 13px;
+}
+
+.universe-card-head {
+  margin:      14px 0 2px;
+  font-weight: 400;
+}
+
+.universe-card-item {
+  margin:    0 -10px;
+  font-size: 15px;
+}
+
+.universe-card-open {
+  align-self: flex-start;
+  margin-top: 14px;
+}
+
+.universe-camera {
+  display:       flex;
+  padding:       3px;
+  border-radius: var(--radius-full);
+}
+
+.universe-camera .universe-chip {
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  width:           36px;
+  height:          34px;
+  border-radius:   var(--radius-full);
+}
+
+/* The one filled button: open the note, write a note, try again. */
+.universe-button {
+  display:         inline-flex;
+  flex-shrink:     0;
+  align-items:     center;
+  min-height:      34px;
+  padding:         0 16px;
+  border:          0;
+  border-radius:   var(--radius-full);
+  background:      var(--accent);
+  color:           var(--bg);
+  font:            inherit;
+  font-weight:     500;
+  text-decoration: none;
+  cursor:          pointer;
+}
+
+.universe-button:hover {
+  opacity: 0.88;
+}
+
+/* The message in the middle when the sky is empty or did not load. */
+.universe-notice {
+  position:        absolute;
+  inset:           0;
+  display:         flex;
+  flex-direction:  column;
+  align-items:     center;
+  justify-content: center;
+  gap:             8px;
+  padding:         16px;
+  color:           var(--text-muted);
+  text-align:      center;
+  pointer-events:  none;
+}
+
+.universe-notice-title {
+  color:       var(--text);
+  font-family: var(--font-chart);
+  font-size:   28px;
+  font-style:  italic;
+  font-weight: 600;
+}
+
+.universe-notice .universe-button {
+  margin-top:     8px;
+  pointer-events: auto;
+}

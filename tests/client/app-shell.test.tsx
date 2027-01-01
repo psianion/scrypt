@@ -8,20 +8,23 @@ import { useStore } from "../../src/client/store";
 // pre-fills Bun's module cache so the dynamic import in App resolves
 // synchronously inside happy-dom, sidestepping the Suspense fallback during
 // the nav-routing test.
-import "../../src/client/views/GraphView";
+import "../../src/client/views/UniverseView";
 
 // Mock fetch for API calls. Saved/restored per-test so the full-suite run does
 // not leak into unrelated test files. Most endpoints return an empty array, but
 // the journal day-bundle endpoints (/api/journal/today and /api/journal/:date)
 // return an object { date, entries, tasks_due, related }, so JournalView gets
-// a well-formed empty bundle instead of [].
+// a well-formed empty bundle instead of []. The universe endpoint likewise
+// gets an empty sky.
 const mockFetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === "string" ? input : input.toString();
   const isJournalBundle =
     /\/api\/journal\/(today|\d{4}-\d{2}-\d{2})(\?|$)/.test(url);
   const body = isJournalBundle
     ? { date: "1970-01-01", entries: [], tasks_due: [], related: [] }
-    : [];
+    : url.startsWith("/api/universe")
+      ? { model: "", galaxies: [], constellations: [], stars: [], links: [] }
+      : [];
   return new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json" },
   });
@@ -104,8 +107,8 @@ describe("App Shell", () => {
       // The module is pre-imported above, so React.lazy should resolve fast;
       // the fallback testid proves the redirect either way.
       expect(
-        screen.queryByTestId("graph-view") ??
-          screen.queryByTestId("graph-view-loading"),
+        screen.queryByTestId("universe-view") ??
+          screen.queryByTestId("universe-loading"),
       ).not.toBeNull();
     });
     const universe = within(screen.getByTestId("top-bar")).getByText("Universe");
