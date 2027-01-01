@@ -9,6 +9,7 @@ afterEach(() => { cleanup(); useSyncStatus.setState({ notPushed: new Set(), clas
 test("a not-pushed note renders a dot titled 'Not pushed'", () => {
   useSyncStatus.setState({ notPushed: new Set(["projects/dnd/sessions/s14.md"]), clashes: new Set() });
   render(<FolderTree notes={NOTES} />);
+  fireEvent.click(screen.getByText("dnd"));
   fireEvent.click(screen.getByText("sessions"));
   expect(screen.getByTitle("Not pushed")).toBeDefined();
 });
@@ -16,12 +17,14 @@ test("a not-pushed note renders a dot titled 'Not pushed'", () => {
 test("a clash note renders a dot titled 'Clash'", () => {
   useSyncStatus.setState({ notPushed: new Set(), clashes: new Set(["projects/dnd/sessions/s14.md"]) });
   render(<FolderTree notes={NOTES} />);
+  fireEvent.click(screen.getByText("dnd"));
   fireEvent.click(screen.getByText("sessions"));
   expect(screen.getByTitle("Clash")).toBeDefined();
 });
 
 test("an in-sync note renders no titled sync dot", () => {
   render(<FolderTree notes={NOTES} />);
+  fireEvent.click(screen.getByText("dnd"));
   fireEvent.click(screen.getByText("sessions"));
   expect(screen.queryByTitle("Not pushed")).toBeNull();
   expect(screen.queryByTitle("Clash")).toBeNull();

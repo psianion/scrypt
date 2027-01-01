@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { useStore } from "../../src/client/store";
 import { BrowserRouter } from "react-router";
 import { NotesList } from "../../src/client/views/NotesList";
@@ -70,14 +70,32 @@ describe("NotesList", () => {
     expect(screen.getByText("B Note")).toBeDefined();
   });
 
-  test("shows tags", async () => {
+  test("a row links to its note and shows where it is filed and when it changed", async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify([
+          {
+            path: "projects/homelab/guide/restore-drill.md",
+            title: "Restore drill",
+            tags: [],
+            modified: "2026-04-12T10:00:00Z",
+            created: "2026-04-10T10:00:00Z",
+            aliases: [],
+            project: "homelab",
+            doc_type: "guide",
+          },
+        ]),
+      )) as any;
     render(
       <BrowserRouter>
         <NotesList />
       </BrowserRouter>,
     );
-    expect(await screen.findByText(/intro/)).toBeDefined();
-    expect(screen.getByText(/project/)).toBeDefined();
+    const row = await screen.findByTestId("note-row");
+    expect(row.getAttribute("href")).toBe("/note/projects/homelab/guide/restore-drill.md");
+    expect(within(row).getByText("Restore drill")).toBeDefined();
+    expect(within(row).getByText("homelab / guide")).toBeDefined();
+    expect(within(row).getByText("2026-04-12")).toBeDefined();
   });
 
   test("sorts by modified desc by default", async () => {

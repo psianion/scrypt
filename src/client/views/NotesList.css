@@ -1,0 +1,44 @@
+/* src/client/views/NotesList.css
+ * The list of notes in the middle column of the Notes place. The card, its
+ * header row and the rows come from theme/atlas.css.
+ */
+
+.notes-list {
+  display:        flex;
+  flex:           1;
+  flex-direction: column;
+  min-height:     0;
+}
+
+.notes-list-rows {
+  flex:       1;
+  min-height: 0;
+  padding:    5px 8px;
+  overflow-y: auto;
+}
+
+/* The row's own gap already separates the dot from the title. */
+.notes-list .sync-dot {
+  margin-right: 0;
+}
+
+.notes-list-date {
+  min-width:            76px;
+  text-align:           right;
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-list-field {
+  min-height:    30px;
+  padding:       0 12px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-full);
+  background:    var(--bg);
+  color:         var(--text);
+  font:          inherit;
+}
+
+.notes-list-field:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 2px;
+}

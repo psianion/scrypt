@@ -104,6 +104,21 @@ describe("Sidebar (Wave 1 rewrite)", () => {
     expect(menu).not.toBeNull();
     expect(menu!.textContent).toContain("Refresh");
     expect(menu!.textContent).toContain("Collapse all");
+    expect(menu!.textContent).toContain("Show all kinds");
+  });
+
+  test("the menu shows every kind under an open project, empty ones too", () => {
+    const notes = [{ path: "projects/dnd/plan/a.md", title: "A", project: "dnd", doc_type: "plan" } as any];
+    // The list the sidebar loads on mount must agree with the store.
+    globalThis.fetch = (async () => new Response(JSON.stringify(notes))) as unknown as typeof fetch;
+    useStore.setState({ notes });
+    renderSidebar();
+    fireEvent.click(screen.getByText("dnd"));
+    expect(screen.queryByText("architecture")).toBeNull();
+
+    fireEvent.contextMenu(screen.getByTestId("sidebar-tree"), { clientX: 50, clientY: 50 });
+    fireEvent.click(screen.getByText("Show all kinds"));
+    expect(screen.getByText("architecture")).toBeDefined();
   });
 
   test("collapsed state renders the empty collapsed rail", () => {

@@ -2,8 +2,6 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router";
 import { TopBar } from "./components/TopBar";
 import { Sidebar } from "./components/Sidebar";
-import { TabBar } from "./components/TabBar";
-import { StatusBar } from "./components/StatusBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { NewNoteModal } from "./components/NewNoteModal";
 import { Editor } from "./views/Editor";
@@ -99,39 +97,43 @@ export function AppContent() {
     });
   }, []);
 
+  const routes = (
+    <Routes>
+      <Route path="/" element={<Navigate to="/graph" replace />} />
+      <Route path="/note/*" element={<Editor />} />
+      <Route
+        path="/graph"
+        element={
+          <Suspense fallback={<div data-testid="universe-loading" className="h-full w-full" />}>
+            <UniverseView />
+          </Suspense>
+        }
+      />
+      <Route path="/journal" element={<JournalView />} />
+      <Route path="/notes" element={<NotesList />} />
+      <Route path="/search" element={<SearchView />} />
+      <Route path="/tasks" element={<TasksList />} />
+      <Route path="/tags" element={<TagBrowser />} />
+      <Route path="/settings" element={<Settings />} />
+    </Routes>
+  );
+
   return (
     <>
       <div className="flex flex-col h-screen w-screen overflow-hidden">
         <TopBar />
-        <div className="flex flex-1 min-h-0">
-          {inNotes && <Sidebar onNewNote={() => setNewNoteOpen(true)} />}
-          <div className="flex flex-col flex-1 min-w-0">
-            <TabBar />
-            <main className="flex flex-1 min-h-0">
-              <div className="flex-1 min-w-0">
-                <Routes>
-                  <Route path="/" element={<Navigate to="/graph" replace />} />
-                  <Route path="/note/*" element={<Editor />} />
-                  <Route
-                    path="/graph"
-                    element={
-                      <Suspense fallback={<div data-testid="universe-loading" className="h-full w-full" />}>
-                        <UniverseView />
-                      </Suspense>
-                    }
-                  />
-                  <Route path="/journal" element={<JournalView />} />
-                  <Route path="/notes" element={<NotesList />} />
-                  <Route path="/search" element={<SearchView />} />
-                  <Route path="/tasks" element={<TasksList />} />
-                  <Route path="/tags" element={<TagBrowser />} />
-                  <Route path="/settings" element={<Settings />} />
-                </Routes>
-              </div>
-            </main>
-            <StatusBar />
+        {inNotes ? (
+          // The Notes place: the tree, then what the route renders (the note
+          // and its panel, or the list), as columns of one row.
+          <div className="notes-layout">
+            <Sidebar onNewNote={() => setNewNoteOpen(true)} />
+            {routes}
           </div>
-        </div>
+        ) : (
+          <main className="flex flex-1 min-h-0">
+            <div className="flex-1 min-w-0">{routes}</div>
+          </main>
+        )}
       </div>
       {commandPaletteOpen && <CommandPalette />}
       <NewNoteModal open={newNoteOpen} onClose={() => setNewNoteOpen(false)} />

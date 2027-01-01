@@ -1,10 +1,21 @@
 // src/client/views/JournalView.tsx
 import { useEffect, useState, useCallback } from "react";
+import { Link } from "react-router";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api, type JournalDay } from "../api";
 import { JournalCalendar } from "../components/JournalCalendar";
 import { ActivityStrip } from "../components/ActivityStrip";
-import { useEmbeddingProgress } from "../stores/embeddingProgress";
-import { todayKey, formatEntryDateTime, formatDayHeading } from "../../shared/date";
+import { deriveProjectDocType } from "../components/FolderTree.helpers";
+import { Markdown } from "../ui/Markdown";
+import { todayKey, dayKey, formatEntryDateTime, formatDayHeading } from "../../shared/date";
+import "./JournalView.css";
+
+const DAY = 86_400_000;
+
+/** The day key `days` after `date`, or before it when `days` is negative. */
+function shiftDay(date: string, days: number): string {
+  return dayKey(Date.parse(`${date}T00:00:00Z`) + days * DAY);
+}
 
 export function JournalView() {
   const [date, setDate] = useState(todayKey());
@@ -12,10 +23,6 @@ export function JournalView() {
   const [counts, setCounts] = useState<{ date: string; count: number }[]>([]);
   const [draft, setDraft] = useState("");
   const [todo, setTodo] = useState("");
-
-  const hasActivity = useEmbeddingProgress(
-    (s) => Object.keys(s.inFlight).length > 0,
-  );
 
   const load = useCallback(async (d: string) => {
     const bundle = d === todayKey() ? await api.journal.today() : await api.journal.day(d);
@@ -27,9 +34,9 @@ export function JournalView() {
   }, [date, load]);
 
   useEffect(() => {
+    // The grid in the rail shows the 35 days that end today.
     const to = todayKey();
-    const from = `${Number(to.slice(0, 4)) - 1}${to.slice(4)}`;
-    api.journal.calendar(from, to).then(setCounts).catch(() => setCounts([]));
+    api.journal.calendar(shiftDay(to, -34), to).then(setCounts).catch(() => setCounts([]));
   }, [day]);
 
   async function saveEntry() {
@@ -55,136 +62,164 @@ export function JournalView() {
     load(date);
   }
 
-  const showAside = (day?.related?.length ?? 0) > 0 || hasActivity;
+  const isToday = date === todayKey();
+  const entries = day?.entries ?? [];
+  const related = day?.related ?? [];
+  const countLine =
+    entries.length === 0
+      ? isToday ? "No entries yet" : "No entries"
+      : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}${isToday ? " today" : ""}`;
 
   return (
-    <div data-testid="journal-view" className="flex h-full">
-      <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">
-        <div className="w-full max-w-[760px] mx-auto px-5 py-6 flex flex-col gap-5">
-        <header className="flex items-end justify-between gap-3 flex-wrap">
-          <h1 className="text-xl font-semibold leading-tight text-[var(--text)]">
-            {formatDayHeading(date)}
-          </h1>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="px-2 py-1 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)]"
-            />
-            <button
-              onClick={() => setDate(todayKey())}
-              className="px-3 py-1 text-sm bg-[var(--surface-hover)] text-[var(--text-muted)] rounded hover:text-[var(--text)]"
-            >
-              Today
-            </button>
-          </div>
-        </header>
-
-        <JournalCalendar counts={counts} selected={date} onSelect={setDate} />
-
-        {/* Thoughts feed */}
-        <section className="flex flex-col gap-3">
-          {day?.entries.map((e) => (
-            <article
-              key={e.id}
-              data-testid={`entry-${e.id}`}
-              className="border-l-2 border-[var(--border)] pl-3"
-            >
-              <header
-                className="text-xs text-[var(--text-muted)]"
-                title={formatEntryDateTime(e.id)}
+    <div data-testid="journal-view" className="today">
+      <div className="today-layout">
+        <div className="today-day">
+          <div className="today-head">
+            <h1 className="today-title">{formatDayHeading(date)}</h1>
+            <div className="today-nav">
+              {!isToday && (
+                <button
+                  type="button"
+                  className="atlas-press atlas-pill"
+                  onClick={() => setDate(todayKey())}
+                >
+                  Today
+                </button>
+              )}
+              <button
+                type="button"
+                className="atlas-press atlas-pill today-nav-round"
+                aria-label="Previous day"
+                title="Previous day"
+                onClick={() => setDate(shiftDay(date, -1))}
               >
-                {e.displayTime}
-              </header>
-              <div className="whitespace-pre-wrap text-sm text-[var(--text)]">{e.body}</div>
-            </article>
-          ))}
-          <div className="flex flex-col gap-2">
+                <ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="atlas-press atlas-pill today-nav-round"
+                aria-label="Next day"
+                title="Next day"
+                onClick={() => setDate(shiftDay(date, 1))}
+              >
+                <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <p className="today-count">{countLine}</p>
+
+          <form
+            className="today-composer"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              saveEntry();
+            }}
+          >
+            <label htmlFor="today-entry" className="atlas-label">
+              New entry
+            </label>
             <textarea
+              id="today-entry"
               data-testid="journal-composer"
               value={draft}
               onChange={(ev) => setDraft(ev.target.value)}
-              placeholder="What are you thinking?"
-              className="w-full p-2 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)]"
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+                  ev.preventDefault();
+                  saveEntry();
+                }
+              }}
+              placeholder="What happened, what did you learn"
               rows={3}
             />
-            <button
-              data-testid="journal-composer-save"
-              onClick={saveEntry}
-              className="self-end px-3 py-1 text-sm bg-[var(--accent)] text-white rounded"
-            >
-              Save entry
-            </button>
-          </div>
-        </section>
-
-        {/* Tasks due today */}
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs uppercase text-[var(--text-muted)]">Today's tasks</h3>
-          {day?.tasks_due.map((t) => (
-            <label key={t.id} className="flex items-center gap-2 text-sm text-[var(--text)]">
-              <input
-                type="checkbox"
-                checked={t.status === "closed"}
-                onChange={() => toggleTask(t.id, t.status)}
-              />
-              <span
-                className={
-                  t.status === "closed" ? "line-through text-[var(--text-muted)]" : ""
-                }
+            <div className="today-composer-foot">
+              <span className="atlas-label">Markdown works here. Ctrl Enter saves.</span>
+              <button
+                type="submit"
+                data-testid="journal-composer-save"
+                className="atlas-press atlas-pill atlas-pill--solid"
               >
-                {t.title}
-              </span>
-            </label>
-          ))}
-          <div className="flex gap-2">
-            <input
-              data-testid="journal-todo"
-              value={todo}
-              onChange={(e) => setTodo(e.target.value)}
-              placeholder="Add a task for today"
-              className="flex-1 px-2 py-1 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)]"
-            />
-            <button
-              onClick={addTask}
-              className="px-3 py-1 text-sm bg-[var(--surface-hover)] text-[var(--text-muted)] rounded hover:text-[var(--text)]"
-            >
-              Add
-            </button>
-          </div>
-        </section>
-        </div>
-      </div>
+                Add entry
+              </button>
+            </div>
+          </form>
 
-      {/* Right rail — related notes (semantic) + ActivityStrip */}
-      {showAside ? (
-        <aside
-          data-testid="journal-aside"
-          className="w-[260px] border-l border-[var(--border-subtle)] flex flex-col overflow-hidden"
-        >
-          <div className="flex-1 min-h-0 overflow-y-auto p-3">
-            {day && day.related.length > 0 ? (
-              <div data-testid="journal-related">
-                <div className="text-xs uppercase text-[var(--text-muted)] mb-2">
-                  Related notes
-                </div>
-                {day.related.map((r) => (
-                  <a
-                    key={r.path}
-                    href={`/note/${r.path}`}
-                    className="block text-sm py-1 text-[var(--text)] hover:underline"
-                    title={r.score.toFixed(2)}
-                  >
-                    {r.title}
-                  </a>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          {entries.map((e) => (
+            <article key={e.id} data-testid={`entry-${e.id}`} className="today-entry">
+              <time dateTime={e.id} title={formatEntryDateTime(e.id)}>
+                {e.displayTime}
+              </time>
+              <Markdown source={e.body} className="today-entry-body" />
+            </article>
+          ))}
+        </div>
+
+        <aside className="today-rail" data-testid="journal-aside" aria-label="Around this day">
+          <section className="today-card">
+            <h2 className="atlas-label">Last five weeks</h2>
+            <JournalCalendar counts={counts} selected={date} onSelect={setDate} />
+          </section>
+
+          <section className="today-card">
+            <div className="today-card-head">
+              <h2 className="atlas-label">{isToday ? "Due today" : "Due that day"}</h2>
+              <Link to="/tasks" className="today-link">
+                All tasks
+              </Link>
+            </div>
+            {day?.tasks_due.map((t) => (
+              <label
+                key={t.id}
+                className="today-task"
+                data-done={t.status === "closed" ? "" : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={t.status === "closed"}
+                  onChange={() => toggleTask(t.id, t.status)}
+                />
+                <span>{t.title}</span>
+              </label>
+            ))}
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                addTask();
+              }}
+            >
+              <input
+                data-testid="journal-todo"
+                aria-label="Add a task for this day"
+                value={todo}
+                onChange={(ev) => setTodo(ev.target.value)}
+                placeholder="Add a task"
+                className="today-field"
+              />
+            </form>
+          </section>
+
+          {related.length > 0 && (
+            <section className="today-card" data-testid="journal-related">
+              <h2 className="atlas-label">
+                Close to what you wrote {isToday ? "today" : "that day"}
+              </h2>
+              {related.map((r) => (
+                <Link
+                  key={r.path}
+                  to={`/note/${r.path}`}
+                  title={r.score.toFixed(2)}
+                  className="atlas-press atlas-row"
+                >
+                  <span className="atlas-row-name">{r.title}</span>
+                  <span className="atlas-row-note">{deriveProjectDocType(r.path).project}</span>
+                </Link>
+              ))}
+            </section>
+          )}
+
           <ActivityStrip />
         </aside>
-      ) : null}
+      </div>
     </div>
   );
 }

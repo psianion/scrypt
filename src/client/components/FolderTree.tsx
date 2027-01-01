@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DOC_TYPES } from "../../server/vocab/doc-types";
 import {
   buildProjectTree,
@@ -33,9 +33,6 @@ function saveExpanded(expanded: Set<string>): void {
 export interface FolderTreeProps {
   notes: FolderTreeNote[];
   thread?: { project: string; thread: string } | null;
-  /** Restrict the tree to a single project (top-level folder). When set,
-   * only notes belonging to that project render. */
-  project?: string | null;
   showAllTypes?: boolean;
   currentPath?: string;
   onNoteClick?: (path: string) => void;
@@ -44,20 +41,36 @@ export interface FolderTreeProps {
 export function FolderTree({
   notes,
   thread = null,
-  project = null,
   showAllTypes = false,
   currentPath,
   onNoteClick,
 }: FolderTreeProps) {
+  // Open rows, by key: "<project>" for a project, "<project>/<doc type>" for
+  // a doc type inside it.
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded());
 
   const notPushed = useSyncStatus((s) => s.notPushed);
   const clashes = useSyncStatus((s) => s.clashes);
 
   const groups = useMemo(
-    () => buildProjectTree(notes, { thread, project }),
-    [notes, thread, project],
+    () => buildProjectTree(notes, { thread }),
+    [notes, thread],
   );
+
+  // Open the project and doc type that hold the current note, once for each
+  // note, so its row shows and the rows can still be closed by hand.
+  const revealed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (revealed.current === currentPath) return;
+    for (const g of groups) {
+      for (const [dt, docNotes] of g.docTypes) {
+        if (!docNotes.some((n) => currentPath === `/note/${n.path}`)) continue;
+        revealed.current = currentPath;
+        setExpanded((prev) => new Set([...prev, g.project, `${g.project}/${dt}`]));
+        return;
+      }
+    }
+  }, [currentPath, groups]);
 
   if (groups.length === 0) {
     return (
@@ -78,74 +91,66 @@ export function FolderTree({
   }
 
   return (
-    <div data-testid="folder-tree" className="text-sm">
+    <div data-testid="folder-tree">
       {groups.map((g) => {
-        const isInbox = g.project === "_inbox";
+        const projectOpen = expanded.has(g.project);
         const docTypeEntries = showAllTypes
           ? DOC_TYPES.map((dt) => [dt, g.docTypes.get(dt) ?? []] as const)
           : [...g.docTypes.entries()];
 
         return (
-          <div key={g.project} data-project={g.project} className="mb-2">
-            <div
-              className={`flex items-center gap-1 px-1 py-0.5 ${
-                isInbox
-                  ? "font-semibold text-[var(--text)]"
-                  : "text-[var(--text-muted)]"
-              }`}
+          <div key={g.project} data-project={g.project}>
+            <button
+              type="button"
+              onClick={() => toggle(g.project)}
+              aria-expanded={projectOpen}
+              className="atlas-press atlas-row tree-row"
             >
-              <span className="flex-1 truncate" title={g.project}>
-                {g.project}
+              <span className="atlas-row-name" title={g.project}>
+                {g.project === "_inbox" ? "Inbox" : g.project}
               </span>
-              <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                {g.total}
-              </span>
-            </div>
+              <span className="atlas-row-note">{g.total}</span>
+            </button>
 
-            {docTypeEntries.map(([dt, docNotes]) => {
-              const key = `${g.project}/${dt}`;
-              const open = expanded.has(key);
-              return (
-                <div key={dt} data-doc-type={dt}>
-                  <button
-                    type="button"
-                    onClick={() => toggle(key)}
-                    className="w-full text-left flex items-center gap-1 pl-3 pr-1 py-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
-                  >
-                    <span className="inline-block w-3 text-[var(--text-muted)]">
-                      {open ? "▾" : "▸"}
-                    </span>
-                    <span className="flex-1 truncate">{dt}</span>
-                    <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                      {docNotes.length}
-                    </span>
-                  </button>
-                  {open &&
-                    docNotes.map((n) => {
-                      const isActive = currentPath === `/note/${n.path}`;
-                      const label =
-                        n.title && n.title.length > 0
-                          ? n.title
-                          : (n.path.split("/").pop() ?? n.path);
-                      return (
-                        <button
-                          key={n.path}
-                          type="button"
-                          onClick={() => onNoteClick?.(n.path)}
-                          className={`flex w-full items-center text-left truncate pl-7 pr-2 py-0.5 ${
-                            isActive
-                              ? "text-[var(--text)] bg-[var(--surface-hover)]"
-                              : "text-[var(--text-muted)] hover:text-[var(--text)]"
-                          }`}
-                        >
-                          <SyncDot state={syncDotState(n.path, notPushed, clashes)} />
-                          <span className="truncate">{label}</span>
-                        </button>
-                      );
-                    })}
-                </div>
-              );
-            })}
+            {projectOpen &&
+              docTypeEntries.map(([dt, docNotes]) => {
+                const key = `${g.project}/${dt}`;
+                const open = expanded.has(key);
+                return (
+                  <div key={dt} data-doc-type={dt}>
+                    <button
+                      type="button"
+                      onClick={() => toggle(key)}
+                      aria-expanded={open}
+                      className="atlas-press atlas-row tree-row tree-row--type"
+                    >
+                      <span className="atlas-row-name">{dt}</span>
+                      <span className="atlas-row-note">{docNotes.length}</span>
+                    </button>
+                    {open &&
+                      docNotes.map((n) => {
+                        const label =
+                          n.title && n.title.length > 0
+                            ? n.title
+                            : (n.path.split("/").pop() ?? n.path);
+                        return (
+                          <button
+                            key={n.path}
+                            type="button"
+                            onClick={() => onNoteClick?.(n.path)}
+                            aria-current={
+                              currentPath === `/note/${n.path}` ? "page" : undefined
+                            }
+                            className="atlas-press atlas-row tree-row tree-row--note"
+                          >
+                            <SyncDot state={syncDotState(n.path, notPushed, clashes)} />
+                            <span className="atlas-row-name">{label}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                );
+              })}
           </div>
         );
       })}

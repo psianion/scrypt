@@ -1,0 +1,73 @@
+/* src/client/graph/NoteContextPanel.css
+ * The "about this note" panel, the third column of the Notes place. Labels,
+ * rows and the pill come from theme/atlas.css.
+ */
+
+.note-about {
+  flex:          1 1 280px;
+  max-width:     320px;
+  padding:       14px 16px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow-y:    auto;
+}
+
+.note-about p {
+  margin:      0;
+  line-height: 1.6;
+}
+
+.note-about .atlas-label {
+  margin: 18px 0 4px;
+}
+
+.note-about .atlas-label:first-child {
+  margin: 0 0 8px;
+}
+
+/* Rows reach the panel's padding, so their text lines up with the labels. */
+.note-about .atlas-row {
+  margin: 0 -10px;
+}
+
+.atlas-pill.note-about-show {
+  display:    flex;
+  margin-top: 8px;
+}
+
+.note-about-chart {
+  display: block;
+  width:   100%;
+  height:  auto;
+}
+
+.note-about-lines {
+  fill:           none;
+  stroke:         var(--text);
+  stroke-opacity: 0.55;
+  stroke-width:   0.8;
+}
+
+.note-about-stars {
+  fill: var(--text);
+}
+
+.note-about-here {
+  fill: var(--accent);
+}
+
+.note-about-ring,
+.note-about-links {
+  fill:         none;
+  stroke:       var(--accent);
+  stroke-width: 1.3;
+}
+
+.note-about-links {
+  stroke-width: 1.2;
+}
+
+.note-about-title {
+  fill: var(--text);
+  font: italic 600 15px var(--font-chart);
+}

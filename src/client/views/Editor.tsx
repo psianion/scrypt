@@ -13,11 +13,26 @@ import { livePreview } from "./editor/livePreview";
 import "./editor/live-preview.css";
 import { NoteContextPanel } from "../graph/NoteContextPanel";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
+import { useEmbeddingProgress } from "../stores/embeddingProgress";
+import { buildSky, type Sky } from "../universe/sky";
+import { deriveProjectDocType } from "../components/FolderTree.helpers";
+import type { NoteIncomingEdge } from "../../shared/types";
 import { ClashResolver } from "./ClashResolver";
 import { useToast } from "../ui/Toast";
+import "./Editor.css";
 
 // CodeMirror holds text with "\n" line breaks, whatever the file uses.
 const lf = (text: string) => text.replace(/\r\n?/g, "\n");
+
+const SAVE_LABEL = { saved: "Saved", saving: "Saving", dirty: "Unsaved changes" };
+
+/** "project / doc type / slug" for a note in the projects layout, else its path. */
+function locationText(path: string): string {
+  const { project, doc_type } = deriveProjectDocType(path);
+  if (!project || !doc_type) return path;
+  const slug = path.split("/").slice(3).join("/").replace(/\.md$/, "");
+  return `${project} / ${doc_type} / ${slug}`;
+}
 
 export function Editor() {
   const location = useLocation();
@@ -25,9 +40,13 @@ export function Editor() {
   const viewRef = useRef<EditorView | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentPathRef = useRef<string | null>(null);
-  const [note, setNote] = useState<(Note & { backlinks: any[] }) | null>(null);
+  const [note, setNote] = useState<
+    (Note & { backlinks: any[]; incoming_edges?: NoteIncomingEdge[] }) | null
+  >(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<keyof typeof SAVE_LABEL>("saved");
+  const [sky, setSky] = useState<Sky | null>(null);
   // The text as last loaded from or saved to the server. The open document
   // differs from it only while there are unsaved edits.
   const savedContentRef = useRef<string | null>(null);
@@ -47,14 +66,20 @@ export function Editor() {
   const saveNote = useCallback(async () => {
     if (!viewRef.current || !notePath) return;
     const content = viewRef.current.state.doc.toString();
+    setSaveState("saving");
     try {
       await api.notes.update(notePath, { content });
     } catch (err) {
       setSaveError((err as Error).message);
+      setSaveState("dirty");
       return;
     }
     savedContentRef.current = content;
     setSaveError(null);
+    // Typing may have gone on while the save was on its way.
+    if (currentPathRef.current === notePath) {
+      setSaveState(viewRef.current?.state.doc.toString() === content ? "saved" : "dirty");
+    }
     // Refresh local push-state immediately, and re-check the hub so the
     // SyncBar pull/clash counts and the in-note clash banner reflect the save
     // (F10). Hub check is best-effort and non-blocking.
@@ -66,6 +91,7 @@ export function Editor() {
     if (!notePath) return;
     setLoadError(null);
     setSaveError(null);
+    setSaveState("saved");
     api.notes.get(notePath).then((n) => {
       savedContentRef.current = lf(n.content);
       setNote(n);
@@ -75,6 +101,22 @@ export function Editor() {
       setLoadError((err as Error).message);
     });
   }, [notePath]);
+
+  // The sky says whether this note has its embedding, and feeds the panel
+  // beside the editor. It is fetched for each note opened, and again when the
+  // note's embedding starts or finishes, which follows every save.
+  const embeddingNow = useEmbeddingProgress((s) => notePath in s.inFlight);
+  useEffect(() => {
+    let cancelled = false;
+    api.universe()
+      .then((data) => {
+        if (!cancelled) setSky(buildSky(data));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [notePath, embeddingNow]);
 
   // The open note changed on disk (another device, a sync pull, a tool writing to the vault).
   // Take the new text unless there are unsaved edits here.
@@ -124,9 +166,12 @@ export function Editor() {
           },
         ]),
         EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
           // An outside change applied above sets the document to the saved
           // text; only real edits need saving.
-          if (update.docChanged && update.state.doc.toString() !== savedContentRef.current) {
+          const dirty = update.state.doc.toString() !== savedContentRef.current;
+          setSaveState(dirty ? "dirty" : "saved");
+          if (dirty) {
             if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
             saveTimerRef.current = setTimeout(() => {
               saveTimerRef.current = null;
@@ -195,29 +240,42 @@ export function Editor() {
   }, [saveNote]);
 
   if (resolving && notePath) {
-    return <ClashResolver path={notePath} onDone={() => setResolving(false)} />;
+    return (
+      <main className="notes-main">
+        <ClashResolver path={notePath} onDone={() => setResolving(false)} />
+      </main>
+    );
   }
 
   if (loadError) {
     return (
-      <div data-testid="editor" className="flex flex-col flex-1 h-full overflow-hidden">
+      <main data-testid="editor" className="notes-main">
         <div className="editor-clash-banner" role="alert">
           Could not open {notePath}: {loadError}
         </div>
-      </div>
+      </main>
     );
   }
 
+  const star = sky?.data.stars[sky.index.get(notePath) ?? -1];
+
   return (
-    <div data-testid="editor" className="flex flex-col flex-1 h-full overflow-hidden">
-      {saveError && (
-        <div className="editor-clash-banner" role="alert">
-          Not saved: {saveError}. Your edits are only in this tab.
-          <button type="button" onClick={() => saveNote()}>
-            Retry
-          </button>
-        </div>
-      )}
+    <>
+    <main data-testid="editor" className="notes-main">
+      <div className="notes-main-head">
+        <span>{locationText(notePath)}</span>
+        {saveError ? (
+          <span className="editor-save-error" role="alert">
+            Not saved: {saveError}. Your edits are only in this tab.
+            <button type="button" onClick={() => saveNote()}>
+              Retry
+            </button>
+          </span>
+        ) : (
+          <span>{SAVE_LABEL[saveState]}</span>
+        )}
+        {star && <span>{star.embedded ? "Embedded" : "Waiting for embedding"}</span>}
+      </div>
       {isClash && (
         <div className="editor-clash-banner">
           ⚠ This note clashes with the hub.
@@ -239,10 +297,15 @@ export function Editor() {
           </button>
         </div>
       )}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div ref={editorRef} className="flex-1 h-full min-w-0" />
-        {notePath && <NoteContextPanel path={notePath} />}
-      </div>
-    </div>
+      <div ref={editorRef} className="flex-1 min-h-0" />
+    </main>
+    {notePath && (
+      <NoteContextPanel
+        path={notePath}
+        sky={sky}
+        incoming={note?.path === notePath ? note.incoming_edges : undefined}
+      />
+    )}
+    </>
   );
 }

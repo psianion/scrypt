@@ -21,20 +21,8 @@ export default defineConfig({
       output: {
         // Split heavy vendor groups into their own chunks so the initial
         // payload for /notes, /journal, /tasks etc. doesn't include code
-        // users only need when they actually open /graph or an editor.
+        // users only need when they actually open an editor.
         manualChunks: {
-          // d3 force + zoom + drag + selection — only loaded on /graph
-          d3: [
-            "d3",
-            "d3-force",
-            "d3-zoom",
-            "d3-drag",
-            "d3-selection",
-            "d3-array",
-            "d3-scale",
-            "d3-shape",
-            "d3-hierarchy",
-          ],
           // CodeMirror — only loaded when the Editor view mounts
           codemirror: [
             "@codemirror/state",

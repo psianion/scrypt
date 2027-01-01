@@ -1,0 +1,200 @@
+/* src/client/views/JournalView.css
+ * Today: the day on the left, a rail of cards on the right. The rail wraps
+ * under the day when the window is narrow. Labels, rows and pills come from
+ * theme/atlas.css.
+ */
+
+.today {
+  height:     100%;
+  overflow-y: auto;
+}
+
+.today-layout {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: flex-start;
+  gap:         10px 28px;
+  width:       100%;
+  max-width:   1180px;
+  margin:      0 auto;
+  padding:     6px 16px 24px;
+}
+
+.today-day {
+  flex:      999 1 520px;
+  min-width: 0;
+}
+
+.today-head {
+  display:         flex;
+  flex-wrap:       wrap;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             8px 16px;
+  margin:          8px 0 2px;
+}
+
+.today-title {
+  margin:      0;
+  font:        italic 600 40px var(--font-chart);
+  line-height: 1.1;
+}
+
+.today-nav {
+  display:     flex;
+  align-items: center;
+  gap:         6px;
+}
+
+.atlas-pill.today-nav-round {
+  width:   36px;
+  padding: 0;
+}
+
+.today-count {
+  margin: 0 0 18px;
+  color:  var(--text-muted);
+}
+
+.today-composer {
+  display:        flex;
+  flex-direction: column;
+  gap:            8px;
+  margin-bottom:  8px;
+  padding:        12px 14px;
+  border:         1px solid var(--border);
+  border-radius:  var(--radius-lg);
+}
+
+.today-composer textarea {
+  width:       100%;
+  resize:      vertical;
+  border:      0;
+  background:  transparent;
+  color:       var(--text);
+  font:        inherit;
+  font-size:   16px;
+  line-height: 1.5;
+}
+
+.today-composer textarea:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 6px;
+}
+
+.today-composer textarea::placeholder,
+.today-field::placeholder {
+  color:   inherit;
+  opacity: 0.62;
+}
+
+.today-composer-foot {
+  display:         flex;
+  flex-wrap:       wrap;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             8px;
+}
+
+.today-entry {
+  display:    flex;
+  gap:        18px;
+  padding:    16px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.today-entry time {
+  flex:        0 0 64px;
+  padding-top: 3px;
+  color:       var(--text-muted);
+  font-size:   13px;
+}
+
+.today-entry-body {
+  flex:      1;
+  min-width: 0;
+}
+
+/* An entry is short, so its blocks sit closer together than in a note. */
+.today-entry-body.markdown > :not(:last-child) {
+  margin-bottom: 8px;
+}
+
+.today-rail {
+  display:        flex;
+  flex:           1 1 280px;
+  flex-direction: column;
+  gap:            10px;
+  max-width:      320px;
+  padding-top:    8px;
+}
+
+.today-card {
+  padding:       14px 16px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.today-card > .atlas-label {
+  margin-bottom: 2px;
+}
+
+.today-card .journal-calendar {
+  margin-top: 10px;
+}
+
+/* Rows reach the card's padding, so their text lines up with the label. */
+.today-card .atlas-row {
+  margin: 0 -10px;
+}
+
+.today-card-head {
+  display:         flex;
+  align-items:     baseline;
+  justify-content: space-between;
+  gap:             10px;
+  margin-bottom:   4px;
+}
+
+.today-link {
+  color:                 var(--text);
+  font-size:             13px;
+  text-decoration:       underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+.today-task {
+  display:     flex;
+  align-items: center;
+  gap:         10px;
+  min-height:  32px;
+  cursor:      pointer;
+}
+
+.today-task input {
+  width:        16px;
+  height:       16px;
+  margin:       0;
+  accent-color: var(--accent);
+}
+
+.today-task[data-done] span {
+  color:           var(--text-muted);
+  text-decoration: line-through;
+}
+
+.today-field {
+  width:      100%;
+  min-height: 32px;
+  padding:    0;
+  border:     0;
+  background: transparent;
+  color:      var(--text);
+  font:       inherit;
+}
+
+.today-field:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 2px;
+}
