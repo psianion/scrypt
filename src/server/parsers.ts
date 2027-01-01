@@ -46,7 +46,11 @@ export function parseFrontmatter(content: string): {
       },
     };
   }
-  const { data, content: body } = matter(content);
+  // An options argument, even an empty one, keeps gray-matter from caching.
+  // Its cache is keyed by the whole file text, never emptied, and hands every
+  // caller the same `data` object: a caller that edits the frontmatter (a
+  // move does) changed what the next parse of that same text returned.
+  const { data, content: body } = matter(content, {});
   const frontmatter = data;
 
   const rawTags: string[] = Array.isArray(frontmatter.tags)

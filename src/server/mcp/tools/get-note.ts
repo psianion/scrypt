@@ -83,7 +83,7 @@ export const getNoteTool: ToolDef<Input, Output> = {
       );
     }
     const raw = readFileSync(abs, "utf8");
-    const parsed = matter(raw);
+    const parsed = matter(raw, {}); // {}: no shared cache, see parsers.ts
     const sections = ctx.sections.listByNote(input.path);
 
     const allLines = parsed.content.split("\n");
