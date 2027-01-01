@@ -203,6 +203,22 @@ describe("watchFiles", () => {
     expect(events.some((e) => e.path.includes("watch-mod.md"))).toBe(true);
   });
 
+  test("says so when an event names no file or the watcher fails, and keeps watching", async () => {
+    const events: { type: string; path: string }[] = [];
+    let missed = 0;
+    fm.watchFiles((e) => events.push(e), () => missed++);
+    const watcher = (fm as any).watcher;
+    watcher.emit("change", "change", null);
+    expect(missed).toBe(1);
+
+    watcher.emit("error", new Error("too many changes"));
+    await Bun.sleep(1300);
+    expect(missed).toBe(2);
+    await Bun.write(join(vaultPath, "notes/after-error.md"), "x");
+    await Bun.sleep(500);
+    expect(events.some((e) => e.path === "notes/after-error.md")).toBe(true);
+  });
+
   test("ignores non-.md files and .scrypt/ directory", async () => {
     const events: { type: string; path: string }[] = [];
     fm.watchFiles((e) => events.push(e));

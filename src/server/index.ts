@@ -35,6 +35,7 @@ import { EmbedClient, type WorkerLike } from "./embeddings/client";
 import { recoverPendingEmbeds } from "./embeddings/recovery";
 import { pruneOrphanChunks } from "./embeddings/prune";
 import { EmbedRetryQueue } from "./embeddings/retry";
+import { EmbedCoverage } from "./embeddings/coverage";
 import { embedHealthRoutes } from "./api/health";
 import { syncRoutes } from "./api/sync";
 import { settingsRoutes } from "./api/settings";
@@ -45,6 +46,7 @@ import { dirname } from "node:path";
 import { Idempotency } from "./mcp/idempotency";
 import { SnapshotScheduler } from "./graph/snapshot-scheduler";
 import { IndexNoteScheduler } from "./ingest/index-note";
+import { ReconcileScheduler } from "./reconcile";
 import { wireWebSocketSink } from "./embeddings/ws-sink";
 import type { ToolContext } from "./mcp/types";
 import { IngestRouter } from "./ingest/router";
@@ -249,6 +251,7 @@ export function createApp(config: AppConfig) {
   // Walks the vault and embeds whatever is missing or changed. Startup and the
   // Settings screen both start it here, so only one walk runs at a time.
   let embedWalk: Promise<unknown> | null = null;
+  const embedWalkPending = new Set<string>();
   const embedMissing = (): boolean => {
     if (embedWalk || process.env.SCRYPT_EMBED_DISABLE === "1") return false;
     embedWalk = recoverPendingEmbeds({
@@ -256,6 +259,7 @@ export function createApp(config: AppConfig) {
       client: wave8EmbedClient,
       log: (line) => console.log(line),
       onFail: (path) => embedRetry.add(path),
+      pending: embedWalkPending,
     })
       .catch((err) => {
         console.error("[embed-recover] crashed:", err);
@@ -269,7 +273,13 @@ export function createApp(config: AppConfig) {
     db,
     vaultPath: config.vaultPath,
     engine: wave8Engine,
-    embedRetry,
+    coverage: new EmbedCoverage({
+      db,
+      model: wave8Engine.model,
+      chunkOpts: wave8WorkerData,
+      readRaw: (path) => fm.readRaw(path),
+      queued: () => [...wave8EmbedClient.pendingPaths(), ...embedRetry.paths, ...embedWalkPending],
+    }),
     tools: mcpRegistry.listTools().length,
     embedMissing,
   });
@@ -294,8 +304,17 @@ export function createApp(config: AppConfig) {
     });
   }
 
+  // Picks up what the file watcher lost in a burst of changes.
+  const reconciler = new ReconcileScheduler({
+    run: async () => {
+      await ready;
+      if ((await indexer.reconcile()) > 0) ws.broadcast({ type: "reindexed" });
+    },
+  });
+
   // File watcher → reindex → WS broadcast
   fm.watchFiles(async (event) => {
+    reconciler.saw(event.path);
     // The watcher invokes this callback fire-and-forget, so any rejection here
     // would become an unhandled promise rejection. A file event can also land
     // mid-shutdown (db already closed) or hit a transient parse/index error on
@@ -304,7 +323,7 @@ export function createApp(config: AppConfig) {
       if (event.type === "delete") {
         await indexer.removeNote(event.path);
       } else {
-        await indexer.reindexNote(event.path);
+        await indexer.reindexNote(event.path, { embedInBackground: true });
       }
       const wsType =
         event.type === "create" ? "noteCreated" :
@@ -314,7 +333,7 @@ export function createApp(config: AppConfig) {
     } catch (err) {
       console.error(`[scrypt] reindex of ${event.path} failed:`, err);
     }
-  });
+  }, () => reconciler.missed());
 
   // Initial full reindex — expose the promise so callers (tests) can await
   // before tearing down the DB, avoiding race between startup indexing and
@@ -390,6 +409,7 @@ export function createApp(config: AppConfig) {
     embedMissing,
     stop: () => {
       embedRetry.stop();
+      reconciler.stop();
       autocommit?.stop();
       snapshotScheduler.stop();
       indexer.dispose();

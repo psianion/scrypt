@@ -21,6 +21,8 @@ export interface RecoveryOptions {
   log: (line: string) => void;
   /** Told about each note whose embedding failed, so it can be tried again. */
   onFail?: (path: string) => void;
+  /** Filled with the notes of this walk; each leaves it once it was tried. */
+  pending?: Set<string>;
   // Yield to the event loop after this many enqueues so the API can
   // come up immediately even on a vault with thousands of files.
   yieldEvery?: number;
@@ -62,6 +64,7 @@ export async function recoverPendingEmbeds(
   let failed = 0;
 
   const paths = walkMarkdown(opts.vaultDir);
+  for (const relPath of paths) opts.pending?.add(relPath);
   for (const relPath of paths) {
     total += 1;
     try {
@@ -80,6 +83,8 @@ export async function recoverPendingEmbeds(
         `embed-recover-parse-fail ${relPath}: ${(err as Error).message}`,
       );
     }
+
+    opts.pending?.delete(relPath);
 
     if (total % yieldEvery === 0) {
       await new Promise((r) => setImmediate(r));

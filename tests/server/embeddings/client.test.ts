@@ -64,6 +64,7 @@ test("EmbedClient: embedNote resolves on embed-done", async () => {
 
   expect(fake.sent.length).toBe(1);
   expect(fake.sent[0].type).toBe("embed-note");
+  expect(client.pendingPaths()).toEqual(["a.md"]);
   const requestId =
     fake.sent[0].type === "embed-note" ? fake.sent[0].requestId : "";
   expect(requestId.length).toBeGreaterThan(0);
@@ -79,6 +80,7 @@ test("EmbedClient: embedNote resolves on embed-done", async () => {
 
   const result = await promise;
   expect(result).toEqual({ chunks_total: 4, chunks_embedded: 4, embed_ms: 50 });
+  expect(client.pendingPaths()).toEqual([]);
 });
 
 test("EmbedClient: rejects on per-request worker-error", async () => {

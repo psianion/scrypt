@@ -1,6 +1,6 @@
 // tests/server/indexer.test.ts
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createDatabase, initSchema } from "../../src/server/db";
@@ -68,6 +68,17 @@ describe("links written before their target exists", () => {
     expect(edges()).toEqual(["notes/a.md -> notes/beta.md", "notes/a.md -> notes/restore-drill.md"]);
   });
 
+  test("are resolved when a note gets the title they name", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: Alpha\n---\nSee [[Beta Plan]].");
+    // Read while it is still being written, a new file looks empty.
+    await writeTestNote("notes/b.md", "");
+    await indexer.fullReindex();
+    expect(edges()).toEqual([]);
+    await writeTestNote("notes/b.md", "---\ntitle: Beta Plan\n---\nBody.");
+    await indexer.reindexNote("notes/b.md");
+    expect(edges()).toEqual(["notes/a.md -> notes/b.md"]);
+  });
+
   test("a link in the app's own address form resolves at once when the note exists", async () => {
     await writeTestNote("notes/target.md", "---\ntitle: Target\n---\nBody.");
     await indexer.reindexNote("notes/target.md");
@@ -105,6 +116,42 @@ describe("reindexNote and embedding", () => {
     finish();
   });
 
+  test("a save does not wait for the embedding of an earlier run", async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((r) => { finish = r; });
+    const idx = indexerWith(() => slow.then(() => ({})));
+    await writeTestNote("notes/bg.md", "---\ntitle: One\n---\nBody.");
+    const watcher = idx.reindexNote("notes/bg.md"); // waits for its embedding
+    await Bun.sleep(50);
+    await writeTestNote("notes/bg.md", "---\ntitle: Two\n---\nBody.");
+    const saved = idx.reindexNote("notes/bg.md", { embedInBackground: true }).then(() => "saved");
+    expect(await Promise.race([saved, Bun.sleep(1000)])).toBe("saved");
+    expect(db.query("SELECT title FROM notes WHERE path = 'notes/bg.md'").get()).toEqual({ title: "Two" });
+    finish();
+    await watcher;
+  });
+
+  test("an embedding that finishes after the note is gone leaves no chunks", async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((r) => { finish = r; });
+    const idx = indexerWith(async () => {
+      await slow;
+      db.run(
+        `INSERT INTO note_chunk_embeddings
+           (note_path, chunk_id, chunk_text, start_line, end_line, model, dims, vector, content_hash, created_at)
+         VALUES ('notes/bg.md', 'c0', 'text', 0, 1, 'm', 1, x'0000803f', 'h', 0)`,
+      );
+    });
+    await writeTestNote("notes/bg.md", "---\ntitle: Bg\n---\nBody.");
+    const run = idx.reindexNote("notes/bg.md");
+    await Bun.sleep(50);
+    unlinkSync(join(vaultPath, "notes/bg.md"));
+    await idx.removeNote("notes/bg.md");
+    finish();
+    await run;
+    expect(db.query("SELECT count(*) AS n FROM note_chunk_embeddings").get()).toEqual({ n: 0 });
+  });
+
   test("reports a note whose embedding failed", async () => {
     const failed: string[] = [];
     const idx = indexerWith(() => Promise.reject(new Error("model unreachable")), (p) => failed.push(p));
@@ -113,6 +160,119 @@ describe("reindexNote and embedding", () => {
     expect(failed).toEqual(["notes/down.md"]);
     // The note itself is indexed all the same.
     expect(db.query("SELECT count(*) AS n FROM notes WHERE path = 'notes/down.md'").get()).toEqual({ n: 1 });
+  });
+});
+
+describe("overlapping index runs", () => {
+  /** Holds the first read of `path` after it has the file's text, until released. */
+  function holdFirstRead(path: string): { reading: Promise<void>; release: () => void } {
+    const read = fm.readNote.bind(fm);
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const reading = new Promise<void>((r) => { reached = r; });
+    let held = false;
+    fm.readNote = async (p) => {
+      const note = await read(p);
+      if (p === path && !held) {
+        held = true;
+        reached();
+        await gate;
+      }
+      return note;
+    };
+    return { reading, release };
+  }
+  const soon = (run: Promise<unknown>) => Promise.race([run, Bun.sleep(100)]);
+  const row = (path: string) =>
+    db.query(
+      "SELECT n.title, f.content FROM notes n JOIN notes_fts f ON f.rowid = n.id WHERE n.path = ?",
+    ).get(path) as { title: string; content: string } | null;
+  const edges = () =>
+    (db.query("SELECT source, target FROM graph_edges ORDER BY source, target").all() as { source: string; target: string }[])
+      .map((e) => `${e.source} -> ${e.target}`);
+
+  test("the run that started first does not overwrite the newer text", async () => {
+    await writeTestNote("notes/old.md", "---\ntitle: Old target\n---\nx");
+    await writeTestNote("notes/new.md", "---\ntitle: New target\n---\nx");
+    await indexer.fullReindex();
+    await writeTestNote("notes/a.md", "---\ntitle: Before\n---\n[[Old target]]");
+    const { reading, release } = holdFirstRead("notes/a.md");
+    const watcher = indexer.reindexNote("notes/a.md");
+    await reading;
+    await writeTestNote("notes/a.md", "---\ntitle: After\n---\n[[New target]]");
+    const save = indexer.reindexNote("notes/a.md");
+    await soon(save);
+    release();
+    await Promise.all([watcher, save]);
+
+    expect(row("notes/a.md")).toEqual({ title: "After", content: "[[New target]]" });
+    expect(edges()).toEqual(["notes/a.md -> notes/new.md"]);
+  });
+
+  test("a note removed during a run stays removed", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: A\n---\nx");
+    const { reading, release } = holdFirstRead("notes/a.md");
+    const run = indexer.reindexNote("notes/a.md");
+    await reading;
+    unlinkSync(join(vaultPath, "notes/a.md"));
+    const removal = indexer.removeNote("notes/a.md");
+    await soon(removal);
+    release();
+    await Promise.all([run, removal]);
+    expect(row("notes/a.md")).toBeNull();
+  });
+
+  test("a late removal leaves a note alone whose file is back", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: Back\n---\nx");
+    await indexer.reindexNote("notes/a.md");
+    await indexer.removeNote("notes/a.md");
+    expect(row("notes/a.md")?.title).toBe("Back");
+  });
+
+  test("a held note does not hold up another one", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: A\n---\nx");
+    await writeTestNote("notes/b.md", "---\ntitle: B\n---\nx");
+    const { reading, release } = holdFirstRead("notes/a.md");
+    const held = indexer.reindexNote("notes/a.md");
+    await reading;
+    await indexer.reindexNote("notes/b.md");
+    expect(row("notes/b.md")?.title).toBe("B");
+    release();
+    await held;
+  });
+
+  test("new notes that link to each other finish and keep both links", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: Alpha\n---\n[[Beta]]");
+    await writeTestNote("notes/b.md", "---\ntitle: Beta\n---\n[[Alpha]]");
+    await Promise.all([indexer.reindexNote("notes/a.md"), indexer.reindexNote("notes/b.md")]);
+    expect(edges()).toEqual(["notes/a.md -> notes/b.md", "notes/b.md -> notes/a.md"]);
+  });
+
+  test("a target that arrives late links only what the source says now", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: Alpha\n---\n[[Beta]]");
+    await indexer.reindexNote("notes/a.md");
+    await writeTestNote("notes/b.md", "---\ntitle: Beta\n---\nx");
+    const { reading, release } = holdFirstRead("notes/a.md");
+    const arrival = indexer.reindexNote("notes/b.md");
+    await soon(reading);
+    await writeTestNote("notes/a.md", "---\ntitle: Alpha\n---\nno link, but Beta is named");
+    const save = indexer.reindexNote("notes/a.md");
+    await soon(save);
+    release();
+    await Promise.all([arrival, save]);
+    expect(edges()).toEqual([]);
+  });
+
+  test("a run that fails does not block the next one", async () => {
+    await writeTestNote("notes/a.md", "---\ntitle: [\n---\nx");
+    const broken = indexer.reindexNote("notes/a.md");
+    const next = indexer.reindexNote("notes/a.md").catch(() => {});
+    await expect(broken).rejects.toThrow();
+    await next;
+    await writeTestNote("notes/a.md", "---\ntitle: Fine\n---\nx");
+    await indexer.reindexNote("notes/a.md");
+    expect(row("notes/a.md")?.title).toBe("Fine");
   });
 });
 
@@ -180,6 +340,7 @@ describe("reindexNote", () => {
     await indexer.reindexNote("notes/gone.md");
     seed("notes/gone.md");
     seed("notes/kept.md");
+    unlinkSync(join(vaultPath, "notes/gone.md"));
     await indexer.removeNote("notes/gone.md");
     expect(left("notes/gone.md")).toEqual({ chunks: 0, sections: 0 });
     expect(left("notes/kept.md")).toEqual({ chunks: 1, sections: 1 });
@@ -221,6 +382,7 @@ describe("removeNote", () => {
     await indexer.reindexNote("notes/rm.md");
 
     const noteId = (db.query("SELECT id FROM notes WHERE path = ?").get("notes/rm.md") as any).id;
+    unlinkSync(join(vaultPath, "notes/rm.md"));
     await indexer.removeNote("notes/rm.md");
 
     expect(db.query("SELECT * FROM notes WHERE id = ?").get(noteId)).toBeNull();
@@ -325,6 +487,7 @@ describe("link_index population", () => {
       (db.query("SELECT COUNT(*) as c FROM link_index").get() as any).c,
     ).toBeGreaterThan(0);
 
+    unlinkSync(join(vaultPath, "notes/a.md"));
     await indexer.removeNote("notes/a.md");
 
     expect(

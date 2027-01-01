@@ -99,7 +99,7 @@ describe("Settings", () => {
     expect(await screen.findByText("528 of 530 notes embedded.")).toBeDefined();
   });
 
-  test("coverage adds the notes waiting to retry", async () => {
+  test("coverage adds the notes still waiting", async () => {
     installFetch({
       "GET /api/settings/status": ok({
         ...STATUS,
@@ -108,7 +108,7 @@ describe("Settings", () => {
     });
     render(<Settings />);
     expect(
-      await screen.findByText("528 of 530 notes embedded. 2 waiting to retry."),
+      await screen.findByText("528 of 530 notes embedded. 2 waiting."),
     ).toBeDefined();
   });
 

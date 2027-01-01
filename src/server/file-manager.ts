@@ -1,6 +1,6 @@
 // src/server/file-manager.ts
 import { watch, type FSWatcher } from "node:fs";
-import { mkdir, rename, readdir } from "node:fs/promises";
+import { mkdir, rename, readdir, stat } from "node:fs/promises";
 import { join, relative, dirname, resolve, sep } from "node:path";
 import { parseFrontmatter, stringifyFrontmatter, mergeServerTimestamps } from "./parsers";
 import { toPosix } from "./paths";
@@ -158,16 +158,53 @@ export class FileManager {
     return notes;
   }
 
-  watchFiles(callback: (event: FileEvent) => void): void {
+  /** Size and time of the file's last change, to tell whether it changed; null when it is gone. */
+  async fileStamp(path: string): Promise<string | null> {
+    const fullPath = this.resolveInVault(path);
+    if (!fullPath) return null;
+    try {
+      const { size, mtimeMs } = await stat(fullPath);
+      return `${size}:${mtimeMs}`;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Every note path in the vault with its stamp, without reading the files. */
+  async listStamps(): Promise<Map<string, string>> {
+    const stamps = new Map<string, string>();
+    await this.walkDir(this.vaultPath, async (filePath) => {
+      if (!filePath.endsWith(".md")) return;
+      const relPath = toPosix(relative(this.vaultPath, filePath));
+      if (relPath.startsWith(".scrypt")) return;
+      const stamp = await this.fileStamp(relPath);
+      if (stamp) stamps.set(relPath, stamp);
+    });
+    return stamps;
+  }
+
+  /**
+   * `onMissed` is called when changes went by unreported: the system sent an
+   * event without a file name, or the watcher failed and was opened again.
+   */
+  watchFiles(callback: (event: FileEvent) => void, onMissed?: () => void): void {
     this.watching = true;
-    this.watcher = watch(
-      this.vaultPath,
-      { recursive: true },
+    this.openWatcher(callback, onMissed);
+  }
+
+  private openWatcher(callback: (event: FileEvent) => void, onMissed?: () => void): void {
+    this.watcher = watch(this.vaultPath, { recursive: true });
+    this.watcher.on(
+      "change",
       async (_eventType, filename) => {
-        if (!this.watching || !filename) return;
+        if (!this.watching) return;
+        if (!filename) {
+          onMissed?.();
+          return;
+        }
         // The recursive fs watcher emits OS-native separators; normalize so
         // emitted event paths match the POSIX ids used everywhere else.
-        const rel = toPosix(filename);
+        const rel = toPosix(String(filename));
         if (!rel.endsWith(".md")) return;
         if (rel.startsWith(".scrypt")) return;
 
@@ -186,6 +223,29 @@ export class FileManager {
         }
       }
     );
+    this.watcher.on("error", (err) => this.reopenWatcher(err, callback, onMissed));
+  }
+
+  private reopenWatcher(
+    err: unknown,
+    callback: (event: FileEvent) => void,
+    onMissed?: () => void,
+  ): void {
+    if (!this.watching) return;
+    console.error("[scrypt] file watcher failed, opening it again:", err);
+    this.watcher?.close();
+    this.watcher = null;
+    const timer = setTimeout(() => {
+      if (!this.watching) return;
+      try {
+        this.openWatcher(callback, onMissed);
+      } catch (again) {
+        this.reopenWatcher(again, callback, onMissed);
+        return;
+      }
+      onMissed?.();
+    }, 1000);
+    timer.unref?.();
   }
 
   stopWatching(): void {

@@ -188,7 +188,7 @@ export function Settings() {
               >
                 {`${status.embeddings.embedded} of ${status.embeddings.notes} notes embedded.`}
                 {status.embeddings.waiting > 0 &&
-                  ` ${status.embeddings.waiting} waiting to retry.`}
+                  ` ${status.embeddings.waiting} waiting.`}
                 {embedNote && <span className="settings-note">{embedNote}</span>}
               </Row>
             </section>

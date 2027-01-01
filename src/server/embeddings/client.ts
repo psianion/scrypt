@@ -36,6 +36,7 @@ export interface EmbedClientOptions {
 }
 
 interface PendingRequest {
+  notePath: string;
   resolve: (r: EmbedResult) => void;
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
@@ -87,13 +88,13 @@ export class EmbedClient implements EmbedderLike {
 
       if (this.workerReady) {
         const timer = this.startRequestTimer(requestId, timeoutMs);
-        this.inflight.set(requestId, { resolve, reject, timer });
+        this.inflight.set(requestId, { notePath: parsed.notePath, resolve, reject, timer });
         worker.postMessage(msg);
       } else {
         // Worker is still bootstrapping (loading the model). Defer the
         // per-request timer until the worker-ready handshake so model
         // load time doesn't eat the timeout budget.
-        this.inflight.set(requestId, { resolve, reject, timer: null });
+        this.inflight.set(requestId, { notePath: parsed.notePath, resolve, reject, timer: null });
         this.pendingOutbound.push(msg);
       }
       this.stats.queueDepth = this.inflight.size;
@@ -102,6 +103,11 @@ export class EmbedClient implements EmbedderLike {
 
   getStats(): ClientStats {
     return { ...this.stats };
+  }
+
+  /** Notes sent for embedding that have no answer yet. */
+  pendingPaths(): string[] {
+    return [...this.inflight.values()].map((p) => p.notePath);
   }
 
   shutdown(): void {

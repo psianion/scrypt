@@ -35,6 +35,10 @@ export interface IndexScheduleHook {
 export class Indexer {
   private scheduler?: IndexScheduleHook;
   private disposed = false;
+  /** The last index run asked for, per note path, while any is unfinished. */
+  private runs = new Map<string, Promise<void>>();
+  /** Size and time of each file when it was last indexed. */
+  private stamps = new Map<string, string>();
 
   constructor(
     private db: Database,
@@ -106,6 +110,59 @@ export class Indexer {
   }
 
   /**
+   * Brings the index in line with the files: indexes new and changed ones,
+   * removes the rows of files that are gone. Files whose size and time are as
+   * they were when last indexed are not read. Returns how many notes changed.
+   */
+  async reconcile(): Promise<number> {
+    const files = await this.fm.listStamps();
+    // No file at all: the vault folder is away (an unplugged or network drive).
+    // Dropping every note would also throw away their embeddings.
+    if (this.disposed || files.size === 0) return 0;
+    const indexed = new Set(
+      (this.db.query("SELECT path FROM notes").all() as { path: string }[]).map((r) => r.path),
+    );
+    let changed = 0;
+    for (const path of indexed) {
+      if (files.has(path)) continue;
+      await this.removeNote(path);
+      changed++;
+    }
+    for (const [path, stamp] of files) {
+      if (this.disposed) return changed;
+      if (indexed.has(path) && this.stamps.get(path) === stamp) continue;
+      try {
+        await this.reindexNote(path, { embedInBackground: true });
+        changed++;
+      } catch (err) {
+        console.error(`[scrypt] reindex of ${path} failed:`, err);
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Runs `job` once every earlier job for the same path is done. A save, the
+   * file watcher and a removal can ask for the same note at once; each reads
+   * the file when its turn comes, so the last one always has the newest text.
+   * A job must not wait for another job: two notes waiting for each other
+   * would never finish.
+   */
+  private async inTurn<T>(path: string, job: () => Promise<T>): Promise<T> {
+    const run = (this.runs.get(path) ?? Promise.resolve()).then(job);
+    const settled = run.then(
+      () => {},
+      () => {},
+    );
+    this.runs.set(path, settled);
+    try {
+      return await run;
+    } finally {
+      if (this.runs.get(path) === settled) this.runs.delete(path);
+    }
+  }
+
+  /**
    * `embedInBackground`: return once the note is indexed and let embedding
    * finish on its own. Embedding a long note takes seconds to minutes, which
    * a save in the editor must not wait for.
@@ -114,6 +171,22 @@ export class Indexer {
     path: string,
     opts?: { skipEmbed?: boolean; embedInBackground?: boolean },
   ): Promise<void> {
+    // Embedding is waited for outside the turn, so that a later save of the
+    // same note does not wait for it.
+    const started = await this.inTurn(path, async () => {
+      // Taken before the file is read: a change in between shows as a new stamp.
+      const stamp = await this.fm.fileStamp(path);
+      const result = await this.indexNote(path, opts);
+      if (stamp) this.stamps.set(path, stamp);
+      return result;
+    });
+    if (!opts?.embedInBackground) await started?.embedding;
+  }
+
+  private async indexNote(
+    path: string,
+    opts?: { skipEmbed?: boolean },
+  ): Promise<{ embedding: Promise<void> } | undefined> {
     if (this.disposed) return;
     const note = await this.fm.readNote(path);
     if (!note) return;
@@ -124,8 +197,8 @@ export class Indexer {
     const contentHash = computeContentHash(note.frontmatter, note.content);
 
     const existing = this.db
-      .query("SELECT id, content_hash FROM notes WHERE path = ?")
-      .get(path) as { id: number; content_hash: string } | null;
+      .query("SELECT id, title, content_hash FROM notes WHERE path = ?")
+      .get(path) as { id: number; title: string; content_hash: string } | null;
 
     // Wave 8 / F3: mirror the note into graph_nodes so the TEXT-keyed graph
     // layer (walked by /api/graph, Louvain, semantic edges) and the sync
@@ -322,7 +395,7 @@ export class Indexer {
     // hashes so both passes run); UNIQUE(source,target,tier) + INSERT OR
     // IGNORE keep it idempotent.
     this.linkReferenceEdges(note.path, note.content);
-    if (!existing) await this.relinkMentions(note.path, note.title ?? "");
+    if (existing?.title !== note.title) this.relinkMentions(note.path, note.title ?? "");
 
     // Phase 9: a sync pull / file-watch / create_note reindex of a note
     // under projects/<project>/ refreshes that project's _index.md (C6).
@@ -356,15 +429,35 @@ export class Indexer {
                 console.error(`[scrypt] embed failed for ${path}: ${(err as Error).message}`);
                 wave8.onEmbedFailed?.(path);
               },
-            );
-          if (!opts?.embedInBackground) await embedding;
+            )
+            .then(() => this.dropChunksIfGone(path));
+          return { embedding };
         }
       }
     }
   }
 
-  async removeNote(path: string): Promise<void> {
+  /** A note can be deleted or moved while its text is being embedded. */
+  private dropChunksIfGone(path: string): void {
     if (this.disposed) return;
+    this.db
+      .query(
+        `DELETE FROM note_chunk_embeddings
+          WHERE note_path = ?1 AND NOT EXISTS (SELECT 1 FROM notes WHERE path = ?1)`,
+      )
+      .run(path);
+  }
+
+  /** Takes a note whose file is gone out of the index. */
+  async removeNote(path: string): Promise<void> {
+    return this.inTurn(path, () => this.unindexNote(path));
+  }
+
+  private async unindexNote(path: string): Promise<void> {
+    if (this.disposed) return;
+    // Written again since the removal was asked for: the note stays.
+    if ((await this.fm.fileStamp(path)) !== null || this.disposed) return;
+    this.stamps.delete(path);
     // Chunks and sections are keyed by path, not by the notes row, so they go
     // first and unconditionally: after a move the notes row already carries
     // the new path, and a leftover chunk keeps a gone note in semantic search.
@@ -612,29 +705,26 @@ export class Indexer {
 
   /**
    * A link can be written before the note it points at exists. When that note
-   * arrives, the notes that mention its title or file name get their links
-   * resolved again.
+   * arrives, or gets its title, the notes that mention its title or file name
+   * get their links resolved again. Works from the indexed text, not the file,
+   * so the links always belong to the version in the index.
    */
-  private async relinkMentions(path: string, title: string): Promise<void> {
+  private relinkMentions(path: string, title: string): void {
     const quote = (text: string) => `"${text.replaceAll('"', '""')}"`;
     const slug = path.split("/").pop()!.replace(/\.md$/i, "");
     const phrases = [title.trim(), slug].filter(Boolean).map(quote).join(" OR ");
-    let sources: { path: string }[];
+    let sources: { path: string; content: string }[];
     try {
       sources = this.db
-        .query<{ path: string }, [string, string]>(
-          `SELECT n.path FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
+        .query<{ path: string; content: string }, [string, string]>(
+          `SELECT n.path, notes_fts.content FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
             WHERE notes_fts MATCH ? AND n.path != ? LIMIT 50`,
         )
         .all(phrases, path);
     } catch {
       return; // a title the keyword index cannot search for; nothing to relink
     }
-    for (const s of sources) {
-      const source = await this.fm.readNote(s.path);
-      if (this.disposed) return;
-      if (source) this.linkReferenceEdges(s.path, source.content);
-    }
+    for (const s of sources) this.linkReferenceEdges(s.path, s.content);
   }
 
   private scheduleProjectIndex(notePath: string): void {

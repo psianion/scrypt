@@ -7,15 +7,14 @@ import { resolve } from "node:path";
 import type { Database } from "bun:sqlite";
 import type { Router } from "../router";
 import type { EngineLike } from "../embeddings/service";
-import { noteFilterSql } from "../note-filter";
+import type { EmbedCounts } from "../embeddings/coverage";
 import { BackupDirError, backupDirFor, lastBackup, writeBackup } from "../backup";
 
 export interface SettingsDeps {
   db: Database;
   vaultPath: string;
   engine: EngineLike;
-  /** Notes whose embedding failed and is waiting to be tried again. */
-  embedRetry: { size: number };
+  coverage: { count(): Promise<EmbedCounts> };
   /** Number of tools registered on the MCP endpoint. */
   tools: number;
   /** Starts embedding whatever is missing; false when it did not start. */
@@ -36,19 +35,8 @@ export function settingsRoutes(router: Router, deps: SettingsDeps): void {
   const { db, vaultPath, engine } = deps;
   const env = deps.env ?? process.env;
 
-  router.get("/api/settings/status", () => {
-    // Generated indexes and SCHEMA.md describe the vault; they are not notes.
-    const real = noteFilterSql({ skipGenerated: true }, "n").sql;
-    const notes = db
-      .query<{ c: number }, []>(`SELECT count(*) AS c FROM notes n WHERE 1 = 1 ${real}`)
-      .get()!.c;
-    const embedded = db
-      .query<{ c: number }, [string]>(
-        `SELECT count(*) AS c FROM notes n
-          WHERE EXISTS (SELECT 1 FROM note_chunk_embeddings e
-                         WHERE e.note_path = n.path AND e.model = ?) ${real}`,
-      )
-      .get(engine.model)!.c;
+  router.get("/api/settings/status", async () => {
+    const { notes, embedded, waiting } = await deps.coverage.count();
     const embedUrl = env.SCRYPT_EMBED_URL;
     const backupDir = backupDirFor(vaultPath, env);
     return Response.json({
@@ -59,7 +47,7 @@ export function settingsRoutes(router: Router, deps: SettingsDeps): void {
         address: embedUrl ? hostOf(embedUrl) : null,
         notes,
         embedded,
-        waiting: deps.embedRetry.size,
+        waiting,
       },
       backup: { dir: backupDir, last: lastBackup(backupDir) },
       sync: { hub: env.SCRYPT_HUB_URL ?? env.HUB_URL ?? null },
