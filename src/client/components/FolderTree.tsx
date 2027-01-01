@@ -144,7 +144,7 @@ export function FolderTree({
                             className="atlas-press atlas-row tree-row tree-row--note"
                           >
                             <SyncDot state={syncDotState(n.path, notPushed, clashes)} />
-                            <span className="atlas-row-name">{label}</span>
+                            <span className="atlas-row-name" title={label}>{label}</span>
                           </button>
                         );
                       })}

@@ -50,3 +50,14 @@
   gap:          0;
   padding-left: 24px;
 }
+
+/* A long title takes two lines before it is cut. */
+.tree-row--note .atlas-row-name {
+  display:            -webkit-box;
+  margin:             4px 0;
+  line-height:        1.35;
+  white-space:        normal;
+  overflow-wrap:      anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

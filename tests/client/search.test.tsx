@@ -288,6 +288,17 @@ describe("SearchView", () => {
     expect(screen.queryByText(text)).toBeNull();
   });
 
+  test("a relative link in a passage starts at the note it comes from", async () => {
+    installFetch({
+      search: [hit({ path: "projects/garden/plan/beds.md", title: "Beds", passage: { text: "See [soil](../research/soil.md).", start_line: null, end_line: null } })],
+    });
+    renderSearch("/search?q=soil");
+    await rows(1);
+    const links = [...document.querySelectorAll(".markdown a")].map((l) => l.getAttribute("href"));
+    expect(links.length).toBeGreaterThan(0);
+    expect(new Set(links)).toEqual(new Set(["/note/projects/garden/research/soil.md"]));
+  });
+
   test("a failed search says so and can be tried again", async () => {
     let fail = true;
     installFetch({

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -9,7 +9,7 @@ import { api } from "../api";
 import type { Note } from "../../shared/types";
 import { embeddingOverlay } from "./editor/embeddingOverlay";
 import "./editor/embedding-overlay.css";
-import { livePreview } from "./editor/livePreview";
+import { livePreview, scrollToHeading } from "./editor/livePreview";
 import "./editor/live-preview.css";
 import { NoteContextPanel } from "../graph/NoteContextPanel";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
@@ -19,6 +19,7 @@ import { deriveProjectDocType } from "../components/FolderTree.helpers";
 import type { NoteIncomingEdge } from "../../shared/types";
 import { ClashResolver } from "./ClashResolver";
 import { useToast } from "../ui/Toast";
+import { decode, type LinkTarget } from "../ui/Markdown/links";
 import "./Editor.css";
 
 // CodeMirror holds text with "\n" line breaks, whatever the file uses.
@@ -36,6 +37,7 @@ function locationText(path: string): string {
 
 export function Editor() {
   const location = useLocation();
+  const navigate = useNavigate();
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,11 +153,17 @@ export function Editor() {
     // navigation has already advanced currentPathRef to the next note. (F7)
     const editedPath = note.path;
 
+    const openLink = (target: LinkTarget) => {
+      if ("url" in target) window.open(target.url, "_blank", "noopener,noreferrer");
+      else if (target.path === editedPath) navigate({ hash: target.hash });
+      else navigate({ pathname: `/note/${target.path}`, hash: target.hash });
+    };
+
     const state = EditorState.create({
       doc: note.content,
       extensions: [
         markdown({ base: markdownLanguage }),
-        livePreview,
+        livePreview(editedPath, openLink),
         history(),
         keymap.of([
           ...defaultKeymap,
@@ -189,6 +197,8 @@ export function Editor() {
             fontSize: "16px",
             lineHeight: "1.6",
             maxWidth: "720px",
+            // Lets a wide table scroll in its box instead of widening the text.
+            minWidth: "0",
             margin: "0 auto",
             // With the 10px on each line this puts the text 28px in, and lets
             // the background of the line being edited reach past the text.
@@ -227,6 +237,12 @@ export function Editor() {
       view.destroy();
     };
   }, [note?.path]);
+
+  // A link to a heading. The location changes before the note it names loads.
+  useEffect(() => {
+    if (!viewRef.current || !location.hash || note?.path !== decode(notePath)) return;
+    scrollToHeading(viewRef.current, location.hash);
+  }, [note?.path, location.key]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
