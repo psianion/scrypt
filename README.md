@@ -15,7 +15,7 @@ Everything lives at `projects/<project>/<doc_type>/<slug>.md`. Ingested notes ca
 | **Editor** | CodeMirror 6 markdown — auto-save, line wrap, live backlinks |
 | **Graph** | WebGL canvas, tiered edges (`connected` / `mentions` / `semantic`) from typed links + embedding similarity |
 | **Search** | FTS5 keyword **and** semantic search over local `bge-small-en-v1.5` embeddings, hybrid-ranked |
-| **MCP** | 20 tools over stdio + streamable-HTTP — JSON-RPC, bearer auth, idempotent writes |
+| **MCP** | 21 tools over stdio + streamable-HTTP — JSON-RPC, bearer auth, idempotent writes |
 | **Sync** | Git-style push/pull across devices through a private Tailscale hub, with a 3-way clash resolver |
 | **Plus** | Kanban of every `- [ ]` in the vault · CSV/XLSX preview · tag browser · live embedding overlay · opt-in git autocommit · token-driven light/dark UI |
 
@@ -99,9 +99,10 @@ Run from the repo as `bun run scrypt <command>`, or `scrypt <command>` once `bun
 
 | Tool | What it does |
 |---|---|
-| `get_note` | Read a note by vault path: content, frontmatter, sections, metadata, edges |
-| `search_notes` | Keyword search (FTS5) with project, doc_type and thread filters |
-| `semantic_search` | Embedding search: notes whose chunks are closest to the query |
+| `search` | Find notes: keyword and semantic ranking fused, filters applied before ranking, one passage per note with its line range. Takes several phrasings of a question at once |
+| `get_note` | Read a note by vault path: content, frontmatter, sections, metadata, edges. Reads one section or line range on request; long bodies are cut at `max_chars` with a marker to read on |
+| `search_notes` | Keyword-only search (FTS5) with project, doc_type and thread filters |
+| `semantic_search` | Semantic-only search: notes whose chunks are closest to the query, with raw scores |
 | `find_similar` | Notes similar to a given note, from its stored vectors |
 | `walk_graph` | Breadth-first walk from a node, filtered by edge tier, capped at 500 nodes |
 | `cluster_graph` | Louvain community detection; writes each node's community id |

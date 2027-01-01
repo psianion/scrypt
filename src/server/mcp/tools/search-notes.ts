@@ -33,7 +33,7 @@ interface Output {
 export const searchNotesTool: ToolDef<Input, Output> = {
   name: "search_notes",
   description:
-    "Keyword search via SQLite FTS5 with project/doc_type/thread filters. Fast and exact; use for queries with specific terms.",
+    "Keyword-only search via SQLite FTS5 with project/doc_type/thread filters. Prefer `search`, which adds semantic ranking; use this for exact terms or FTS5 operators.",
   inputSchema: {
     type: "object",
     properties: {

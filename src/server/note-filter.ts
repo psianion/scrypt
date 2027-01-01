@@ -10,6 +10,11 @@ export interface NoteFilter {
   thread?: string | null;
   /** Path prefix, e.g. "projects/garden". */
   folder?: string | null;
+  /**
+   * Leave out files that describe the vault instead of holding notes: the
+   * generated project indexes, which repeat every note title, and SCHEMA.md.
+   */
+  skipGenerated?: boolean;
 }
 
 /** SQL conditions (each starting with AND) on a `notes` row aliased `alias`. */
@@ -34,6 +39,11 @@ export function noteFilterSql(
   if (filter?.folder) {
     conds.push(`AND ${alias}.path LIKE ? ESCAPE '\\'`);
     params.push(`${filter.folder.replace(/[\\%_]/g, "\\$&")}%`);
+  }
+  if (filter?.skipGenerated) {
+    conds.push(
+      `AND ${alias}.path NOT LIKE '%/!_index.md' ESCAPE '!' AND ${alias}.path NOT IN ('_index.md', 'SCHEMA.md')`,
+    );
   }
   return { sql: conds.join(" "), params };
 }
