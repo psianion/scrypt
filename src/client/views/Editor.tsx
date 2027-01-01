@@ -2,13 +2,15 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useLocation } from "react-router";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { useStore } from "../store";
 import { api } from "../api";
 import type { Note } from "../../shared/types";
 import { embeddingOverlay } from "./editor/embeddingOverlay";
 import "./editor/embedding-overlay.css";
+import { livePreview } from "./editor/livePreview";
+import "./editor/live-preview.css";
 import { NoteContextPanel } from "../graph/NoteContextPanel";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
 import { ClashResolver } from "./ClashResolver";
@@ -110,7 +112,8 @@ export function Editor() {
     const state = EditorState.create({
       doc: note.content,
       extensions: [
-        markdown(),
+        markdown({ base: markdownLanguage }),
+        livePreview,
         history(),
         keymap.of([
           ...defaultKeymap,
@@ -135,10 +138,21 @@ export function Editor() {
         EditorView.lineWrapping,
         EditorView.theme({
           "&": { height: "100%", backgroundColor: "var(--bg)" },
-          ".cm-content": { color: "var(--text)", fontFamily: "inherit", padding: "1rem" },
+          ".cm-content": {
+            color: "var(--text)",
+            fontFamily: "var(--font-sans)",
+            fontSize: "16px",
+            lineHeight: "1.6",
+            maxWidth: "720px",
+            margin: "0 auto",
+            // With the 10px on each line this puts the text 28px in, and lets
+            // the background of the line being edited reach past the text.
+            padding: "28px 18px",
+          },
+          ".cm-line": { padding: "0 10px" },
           ".cm-gutters": { backgroundColor: "var(--surface)", borderRight: "1px solid var(--border)" },
           ".cm-cursor": { borderLeftColor: "var(--text)" },
-          "&.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "#444" },
+          "&.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "var(--surface-active)" },
         }),
       ],
     });

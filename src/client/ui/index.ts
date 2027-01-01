@@ -11,3 +11,4 @@ export * from "./Modal";
 export * from "./ContextMenu";
 export * from "./Toast";
 export * from "./Breadcrumb";
+export * from "./Markdown";

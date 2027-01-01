@@ -1,0 +1,75 @@
+/* Styles for the decorations added by livePreview.ts. */
+
+.cm-line.cm-md-h1,
+.cm-line.cm-md-h2,
+.cm-line.cm-md-h3,
+.cm-line.cm-md-h4,
+.cm-line.cm-md-h5,
+.cm-line.cm-md-h6 { font-weight: 500; line-height: 1.3; }
+.cm-line.cm-md-h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.015em; }
+.cm-line.cm-md-h2 { font-size: 22px; }
+.cm-line.cm-md-h3 { font-size: 18px; }
+
+/* Syntax markers, where they show. */
+.cm-md-mark {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+.cm-line[class*="cm-md-h"] .cm-md-mark { font-size: 15px; }
+
+.cm-md-em { font-style: italic; }
+.cm-md-strong { font-weight: 600; }
+.cm-md-strike { text-decoration: line-through; color: var(--text-muted); }
+.cm-md-code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.cm-md-link {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+.cm-md-bullet { color: var(--text-muted); }
+.cm-md-task {
+  width: 16px;
+  height: 16px;
+  margin: 0 4px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* The rule is drawn as a background image at the left edge of the text
+   column, which starts 10px inside the line, so the background colour stays
+   free for the line being edited. */
+.cm-line.cm-md-quote {
+  padding-left: 28px;
+  color: var(--text-muted);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-size: 2px 100%;
+  background-position: 10px 0;
+  background-repeat: no-repeat;
+}
+
+.cm-line.cm-md-codeblock,
+.cm-line.cm-md-table { font-family: var(--font-mono); font-size: 13px; }
+.cm-line.cm-md-codeblock { background-color: var(--surface); }
+.cm-line.cm-md-fence { color: var(--text-muted); }
+
+.cm-md-hr {
+  display: inline-block;
+  width: 100%;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+/* Last, so that it also wins inside a code block. */
+.cm-line.cm-md-active {
+  background-color: var(--surface-hover);
+  border-radius: 8px;
+}
