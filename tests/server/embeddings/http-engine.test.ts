@@ -16,6 +16,8 @@ let server: ReturnType<typeof Bun.serve>;
 let url: string;
 let seen: SeenRequest[];
 let failWith: number | null;
+/** Inputs longer than this are refused the way llama.cpp refuses them. */
+let maxChars: number;
 
 beforeAll(() => {
   server = Bun.serve({
@@ -25,6 +27,12 @@ beforeAll(() => {
       const body = (await req.json()) as SeenRequest["body"];
       seen.push({ path: new URL(req.url).pathname, body });
       if (failWith) return new Response("model not loaded", { status: failWith });
+      if (body.input.some((text) => text.length > maxChars)) {
+        return Response.json(
+          { error: { code: 400, message: "request (3133 tokens) exceeds the available context size (2048 tokens), try increasing it" } },
+          { status: 400 },
+        );
+      }
       // One vector per input, [length, 0, 1], returned in reverse order so
       // the engine has to restore input order from `index`.
       const data = body.input
@@ -39,6 +47,7 @@ afterAll(() => server.stop(true));
 beforeEach(() => {
   seen = [];
   failWith = null;
+  maxChars = Infinity;
 });
 
 function engine(over: Partial<ConstructorParameters<typeof HttpEmbeddingEngine>[0]> = {}) {
@@ -83,6 +92,23 @@ describe("HttpEmbeddingEngine", () => {
       "a note body",
       "default kind",
     ]);
+  });
+
+  test("embeds a text that is too long in parts, and the rest of its batch as usual", async () => {
+    maxChars = 10;
+    const vectors = await engine().embedBatch(["short", "😀".repeat(9)]);
+
+    expect(vectors).toHaveLength(2);
+    expect(vectors[0][0]).toBeCloseTo(5 / Math.sqrt(26), 5);
+    expect(Math.hypot(...vectors[1])).toBeCloseTo(1, 5);
+    const parts = seen.flatMap((r) => r.body.input).filter((t) => t !== "short" && t.length <= maxChars);
+    expect(parts.join("")).toBe("😀".repeat(9));
+    expect(parts.every((t) => t.isWellFormed())).toBe(true);
+  });
+
+  test("gives up when even one character is refused as too long", async () => {
+    maxChars = 0;
+    await expect(engine().embedBatch(["😀ab"])).rejects.toThrow(/400.*context size/);
   });
 
   test("throws with the status and body when the server refuses", async () => {
