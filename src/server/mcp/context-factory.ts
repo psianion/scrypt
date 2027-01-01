@@ -8,7 +8,7 @@ import { SectionsRepo } from "../indexer/sections-repo";
 import { MetadataRepo } from "../indexer/metadata-repo";
 import { TasksRepo } from "../indexer/tasks-repo";
 import { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
-import { EmbeddingEngine } from "../embeddings/engine";
+import { createEngine } from "../embeddings/create-engine";
 import { EmbeddingService } from "../embeddings/service";
 import { ProgressBus } from "../embeddings/progress";
 import { Idempotency } from "./idempotency";
@@ -41,7 +41,7 @@ function buildContext(
   const tasks = new TasksRepo(db);
   const embeddings = new ChunkEmbeddingsRepo(db);
   const bus = new ProgressBus();
-  const engine = new EmbeddingEngine({
+  const engine = createEngine({
     model: opts.model,
     batchSize: opts.batchSize,
     cacheDir: opts.cacheDir,

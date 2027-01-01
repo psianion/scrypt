@@ -142,8 +142,10 @@ The CLI writes a sensible `.env` for you. The knobs worth knowing:
 | `SCRYPT_GIT_AUTOCOMMIT` | `0` | `1` snapshots the vault every 15 min |
 | `SCRYPT_EMBED_DISABLE` | `0` | `1` skips embeddings entirely |
 | `SCRYPT_EMBED_MODEL` | `Xenova/bge-small-en-v1.5` | Local embedding model, downloaded once into `<vault>/.scrypt/embed-cache` |
+| `SCRYPT_EMBED_URL` | — | Embed through a server with a `/v1/embeddings` endpoint instead (`llama-server --embedding`, Ollama), e.g. `http://127.0.0.1:8081/v1`. Needs `SCRYPT_EMBED_MODEL` set to the model that server runs |
+| `SCRYPT_EMBED_QUERY_PREFIX` | — | With `SCRYPT_EMBED_URL`: text put in front of search queries, for models that expect an instruction. Write line breaks as `\n` |
 
-Embeddings default to `Xenova/bge-small-en-v1.5` and need no tuning. Full catalog and the `.env → docker-compose → loadConfig` flow live in `docs/BUILD_AND_RUN.md`.
+Embeddings default to `Xenova/bge-small-en-v1.5` and need no tuning. Vectors are stored per model, so after changing the model or the server run `scrypt reindex`; semantic search returns nothing for the new model until then, and nothing while the embedding server is down. Full catalog and the `.env → docker-compose → loadConfig` flow live in `docs/BUILD_AND_RUN.md`.
 
 ## Docs
 

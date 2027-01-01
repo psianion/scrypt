@@ -45,6 +45,9 @@ const nativeHeaders = globalThis.Headers;
 const nativeFormData = globalThis.FormData;
 const nativeBlob = globalThis.Blob;
 const nativeFile = globalThis.File;
+// Bun's fetch only accepts its own AbortSignal, so these go with it.
+const nativeAbortSignal = globalThis.AbortSignal;
+const nativeAbortController = globalThis.AbortController;
 
 // @ts-ignore
 await import("@happy-dom/global-registrator").then((m) =>
@@ -65,6 +68,8 @@ globalThis.FormData = nativeFormData;
 globalThis.Blob = nativeBlob;
 // @ts-ignore
 globalThis.File = nativeFile;
+globalThis.AbortSignal = nativeAbortSignal;
+globalThis.AbortController = nativeAbortController;
 
 // Expose native fetch so client test files can restore it after installing
 // their own mocks, and run a global afterEach that unconditionally restores

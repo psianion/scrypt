@@ -30,7 +30,7 @@ import { SectionsRepo } from "./indexer/sections-repo";
 import { MetadataRepo } from "./indexer/metadata-repo";
 import { TasksRepo } from "./indexer/tasks-repo";
 import { ChunkEmbeddingsRepo } from "./embeddings/chunks-repo";
-import { EmbeddingEngine } from "./embeddings/engine";
+import { createEngine } from "./embeddings/create-engine";
 import { EmbedClient, type WorkerLike } from "./embeddings/client";
 import { recoverPendingEmbeds } from "./embeddings/recovery";
 import { embedHealthRoutes } from "./api/health";
@@ -114,7 +114,7 @@ export function createApp(config: AppConfig) {
   // responsive during bulk ingest. The parent engine is lazy — it
   // never prewarms here, so the model is only loaded once (inside the
   // worker) on a healthy path.
-  const wave8Engine = new EmbeddingEngine({
+  const wave8Engine = createEngine({
     model: process.env.SCRYPT_EMBED_MODEL ?? "Xenova/bge-small-en-v1.5",
     batchSize: Number(process.env.SCRYPT_EMBED_BATCH ?? 8),
     cacheDir:

@@ -105,7 +105,7 @@ async function bootstrap() {
 
   const { Database } = await import("bun:sqlite");
   const { initSchema } = await import("../db");
-  const { EmbeddingEngine } = await import("./engine");
+  const { createEngine } = await import("./create-engine");
   const { ChunkEmbeddingsRepo } = await import("./chunks-repo");
   const { ProgressBus } = await import("./progress");
   const { EmbeddingService } = await import("./service");
@@ -115,7 +115,7 @@ async function bootstrap() {
   initSchema(db);
   db.run("PRAGMA journal_mode = WAL");
 
-  const engine = new EmbeddingEngine({
+  const engine = createEngine({
     model: cfg.model,
     batchSize: cfg.batchSize,
     cacheDir: cfg.cacheDir,
