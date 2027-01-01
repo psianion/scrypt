@@ -88,6 +88,20 @@ describe("search tool", () => {
     });
   });
 
+  test("among a note's chunks, the one holding the query's words is shown", async () => {
+    note("space.md", "Space", "body");
+    // The summary is slightly closer to the query; the other chunk has its word.
+    chunk("space.md", "c0", "A short summary.", [0, 1], new Float32Array([1, 0, 0]));
+    chunk("space.md", "c1", "Stars that sit near each other share a galaxy.", [2, 6], new Float32Array([0.95, 0.31, 0]));
+
+    const { results } = await run({ query: "near" });
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      id: "space.md#L2-6",
+      passage: "Stars that sit near each other share a galaxy.",
+    });
+  });
+
   test("a keyword hit gets the chunk that holds the query words", async () => {
     note("city/roads.md", "Roads", "intro text and zebra crossing rules");
     chunk("city/roads.md", "c0", "Intro text.", [0, 2], ELSEWHERE);
@@ -156,12 +170,12 @@ describe("search tool", () => {
   });
 
   test("a long passage is clipped around the first query word", async () => {
-    const text = "filler ".repeat(600) + "zebra crossing " + "filler ".repeat(600);
+    const text = "filler ".repeat(1200) + "zebra crossing " + "filler ".repeat(1200);
     note("long.md", "Long", text);
     chunk("long.md", "c0", text, [0, 400], ELSEWHERE);
     const { results } = await run({ query: "zebra" });
     expect(results[0]!.passage_truncated).toBe(true);
-    expect(results[0]!.passage.length).toBeLessThanOrEqual(1502);
+    expect(results[0]!.passage.length).toBeLessThanOrEqual(3002);
     expect(results[0]!.passage).toContain("zebra crossing");
     expect(results[0]!.lines).toEqual([0, 400]);
   });

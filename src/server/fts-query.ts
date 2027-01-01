@@ -39,11 +39,16 @@ const FILLER_WORDS = new Set(
   ).split(" "),
 );
 
-/** The query's topic words, quoted and joined with OR; "" when fewer than two. */
-function anyTopicWord(query: string): string {
-  const words = query
+/** The query's words that say something about its topic, as typed. */
+export function topicWords(query: string): string[] {
+  return query
     .split(/\s+/)
     .filter((w) => w.length > 2 && !FILLER_WORDS.has(w.toLowerCase()));
+}
+
+/** The query's topic words, quoted and joined with OR; "" when fewer than two. */
+function anyTopicWord(query: string): string {
+  const words = topicWords(query);
   return words.length > 1 ? quoteFtsQuery(words.join(" "), " OR ") : "";
 }
 

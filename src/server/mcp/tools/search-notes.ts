@@ -2,6 +2,7 @@
 import type { ToolDef } from "../types";
 import { DOC_TYPES, type DocType } from "../../vocab/doc-types";
 import { ftsMatch, NOTES_FTS_RANK } from "../../fts-query";
+import { noteFilterSql } from "../../note-filter";
 
 interface Input {
   query: string;
@@ -67,7 +68,10 @@ export const searchNotesTool: ToolDef<Input, Output> = {
       wheres.push("notes.thread = ?");
       params.push(input.thread);
     }
-    const extra = wheres.length > 0 ? "AND " + wheres.join(" AND ") : "";
+    const extra =
+      (wheres.length > 0 ? "AND " + wheres.join(" AND ") : "") +
+      " " +
+      noteFilterSql({ skipGenerated: true }, "notes").sql;
     params.push(limit);
     const sql = `
       SELECT notes.path AS path,

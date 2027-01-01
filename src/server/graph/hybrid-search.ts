@@ -10,7 +10,7 @@ import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 import { searchChunks, groupByNote } from "../embeddings/search";
 import type { GraphSnapshot } from "./snapshot";
 import { buildGraphSnapshot } from "./snapshot";
-import { ftsMatch, NOTES_FTS_RANK } from "../fts-query";
+import { ftsMatch, NOTES_FTS_RANK, topicWords } from "../fts-query";
 import { filteredPaths, noteFilterSql, type NoteFilter } from "../note-filter";
 import { semanticFloor } from "../embeddings/relevance";
 
@@ -83,6 +83,21 @@ function ftsRanks(
   return out;
 }
 
+// How much holding every topic word of the query is worth, in cosine units,
+// when choosing which chunk of a note to show.
+const PASSAGE_WORD_BONUS = 0.15;
+
+function lowerTopicWords(query: string): string[] {
+  return [...new Set(topicWords(query).flatMap((w) => w.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []))];
+}
+
+/** Share of the words found in the text, 0 to 1. */
+function wordCoverage(text: string, words: string[]): number {
+  if (words.length === 0) return 0;
+  const lower = text.toLowerCase();
+  return words.filter((w) => lower.includes(w)).length / words.length;
+}
+
 interface SemanticRank {
   rank: number;
   passage: HybridPassage;
@@ -108,16 +123,28 @@ async function semanticRanks(
   // Without a floor every query "matches" its 50 nearest notes, however far.
   const hits = searchChunks(vectors[0], rows, { limit: 250, minScore: semanticFloor(0.3) });
   const grouped = groupByNote(hits, 50);
+  // The passage shown for a note is not always its closest chunk: a short
+  // summary often scores a little higher than the section that holds the
+  // answer. Among a note's chunks, holding the query's words counts too.
+  const words = lowerTopicWords(query);
+  const passages = new Map<string, { passage: HybridPassage; value: number }>();
+  for (const h of hits) {
+    const value = h.score + PASSAGE_WORD_BONUS * wordCoverage(h.chunk_text, words);
+    const best = passages.get(h.note_path);
+    if (!best || value > best.value) {
+      passages.set(h.note_path, {
+        value,
+        passage: { text: h.chunk_text, start_line: h.start_line, end_line: h.end_line },
+      });
+    }
+  }
   // groupByNote keeps journal chunks entry-granular, so the same note_path can
   // appear multiple times. Keep its BEST (first, highest-score) rank — mirrors
   // the FTS builder's `if (!out.has(...))` guard. Without this the last (worst)
   // duplicate would win and journal notes would rank lower in RRF, not higher.
   grouped.forEach((g, i) => {
     if (!out.has(g.note_path)) {
-      out.set(g.note_path, {
-        rank: i + 1,
-        passage: { text: g.chunk_text, start_line: g.start_line, end_line: g.end_line },
-      });
+      out.set(g.note_path, { rank: i + 1, passage: passages.get(g.note_path)!.passage });
     }
   });
   return out;
@@ -136,12 +163,11 @@ function keywordPassage(
 ): HybridPassage {
   const chunks = embeddings && model ? embeddings.listByNote(path, model) : [];
   if (chunks.length > 0) {
-    const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])];
+    const words = lowerTopicWords(query);
     let best = chunks[0]!;
     let bestCount = -1;
     for (const c of [...chunks].sort((a, b) => a.start_line - b.start_line)) {
-      const text = c.chunk_text.toLowerCase();
-      const count = words.filter((w) => text.includes(w)).length;
+      const count = wordCoverage(c.chunk_text, words);
       if (count > bestCount) {
         best = c;
         bestCount = count;
@@ -199,10 +225,12 @@ export async function hybridSearch(
   const q = opts.query.trim();
   if (!q) return [];
 
-  const fts = ftsRanks(db, q, opts.filter);
+  // Generated indexes and SCHEMA.md describe the vault; they are not hits.
+  const filter: NoteFilter = { ...opts.filter, skipGenerated: true };
+  const fts = ftsRanks(db, q, filter);
   const sem =
     opts.engine && opts.embeddings
-      ? await semanticRanks(q, opts.engine, opts.embeddings, filteredPaths(db, opts.filter))
+      ? await semanticRanks(q, opts.engine, opts.embeddings, filteredPaths(db, filter))
       : new Map<string, SemanticRank>();
 
   const allPaths = new Set<string>([...fts.keys(), ...sem.keys()]);
