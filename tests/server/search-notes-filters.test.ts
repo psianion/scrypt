@@ -119,3 +119,23 @@ test("search_notes filters by thread", async () => {
     ctx.cleanup();
   }
 });
+
+test("search_notes takes punctuation in the query as text", async () => {
+  const ctx = buildCtx();
+  try {
+    seedNote(ctx, {
+      project: "testp",
+      doc_type: "plan",
+      slug: "tooling",
+      body: "notes about the front-end setup",
+    });
+    const r = await searchNotesTool.handler(
+      toolCtx(ctx),
+      { query: "front-end", project: "testp" },
+      "c",
+    );
+    expect(r.results.length).toBe(1);
+  } finally {
+    ctx.cleanup();
+  }
+});

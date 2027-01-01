@@ -1,6 +1,7 @@
 // src/server/mcp/tools/search-notes.ts
 import type { ToolDef } from "../types";
 import { DOC_TYPES, type DocType } from "../../vocab/doc-types";
+import { ftsMatch } from "../../fts-query";
 
 interface Input {
   query: string;
@@ -83,7 +84,10 @@ export const searchNotesTool: ToolDef<Input, Output> = {
       ORDER BY score ASC
       LIMIT ?
     `;
-    const rows = ctx.db.query<FtsRow, typeof params>(sql).all(...params);
+    const stmt = ctx.db.query<FtsRow, typeof params>(sql);
+    const rows = ftsMatch(input.query, (match) =>
+      stmt.all(match, ...params.slice(1)),
+    );
     return { results: rows };
   },
 };

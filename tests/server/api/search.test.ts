@@ -74,3 +74,14 @@ describe("GET /api/backlinks/*path", () => {
     expect(data).toHaveLength(0);
   });
 });
+
+describe("GET /api/search with punctuation", () => {
+  test.each(["front-end", "c++", "what's new", "note?"])(
+    "answers 200 for %p instead of an FTS5 syntax error",
+    async (q) => {
+      const res = await fetch(`${env.baseUrl}/api/search?q=${encodeURIComponent(q)}`);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(await res.json())).toBe(true);
+    },
+  );
+});
