@@ -56,10 +56,11 @@ describe("buildSky", () => {
     });
   });
 
-  test("the home camera looks at the middle of the galaxies and fits them all", () => {
-    expect(sky.home.tx).toBeCloseTo(-100, 6);
-    expect(sky.home.ty).toBeCloseTo(-40, 6);
-    expect(sky.home.tz).toBeCloseTo(-50, 6);
+  test("the home camera looks at the middle of the space the galaxies take up and fits them all", () => {
+    // The two that reach farthest from it reach about equally far.
+    const { tx, ty, tz } = sky.home;
+    const reach = data.galaxies.map((g) => Math.hypot(g.x - tx, g.y - ty, g.z - tz) + g.radius * 1.14).sort((a, b) => b - a);
+    expect(reach[1]! / reach[0]!).toBeGreaterThan(0.95);
     for (const view of [{ w: 1440, h: 900 }, { w: 600, h: 900 }]) {
       const proj = projector(sky.home, view);
       for (const ring of sky.rings.map((rings) => rings[3]!)) {

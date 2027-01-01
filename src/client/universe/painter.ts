@@ -45,6 +45,9 @@ const TAU = Math.PI * 2;
 // Fill strength of a star by bucket: far, middle, near, dimmed, lit.
 const STRENGTH = [0.4, 0.7, 1, 0.13, 1];
 
+/** Radius of a star on screen, in pixels. `scale` is pixels per world unit there. */
+export const starRadius = (size: number, scale: number) => clamp(size * scale * 1.9, 0.8, 18);
+
 export function makeFrame(sky: Sky): Frame {
   const n = sky.data.stars.length, g = sky.data.galaxies.length;
   return {
@@ -163,15 +166,16 @@ export function paintChart(
   for (let i = 0; i < stars.length; i++) {
     if (!frame.on[i]) continue;
     const s = stars[i]!, x = frame.x[i]!, y = frame.y[i]!;
-    const r = clamp(s.size * frame.scale[i]! * 1.9, 0.8, 6);
+    const r = starRadius(s.size, frame.scale[i]!);
     const lists = s.embedded ? solid : hollow;
     if (frame.flag[i] === 1) { lists[3]!.push(x, y, r); continue; }
-    if (frame.flag[i] === 2) { lists[4]!.push(x, y, Math.max(3.2, r * 1.3)); continue; }
+    if (frame.flag[i] === 2) { lists[4]!.push(x, y, Math.max(3.2, Math.min(r * 1.3, r + 2))); continue; }
     lists[frame.alpha[i]! > 0.8 ? 2 : frame.alpha[i]! > 0.45 ? 1 : 0]!.push(x, y, r);
     if (sky.recent[i] && r > 1.6) {
       for (let k = 0; k < 8; k++) {
-        const a = k * 0.7854, len = r * (k % 2 ? 1.9 : 3.1);
-        g.moveTo(x + Math.cos(a) * r * 1.35, y + Math.sin(a) * r * 1.35);
+        // Rays stay short on a big star, so they do not reach its neighbours.
+        const a = k * 0.7854, len = r + Math.min(r, 5) * (k % 2 ? 0.9 : 2.1), from = r + Math.min(r, 5) * 0.35;
+        g.moveTo(x + Math.cos(a) * from, y + Math.sin(a) * from);
         g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
       }
     }
@@ -215,7 +219,7 @@ export function paintMarks(
       g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(mx, my, bx, by); g.stroke();
     }
     g.globalAlpha = 1;
-    g.beginPath(); g.arc(ax, ay, 10, 0, TAU); g.stroke();
+    g.beginPath(); g.arc(ax, ay, Math.max(10, starRadius(stars[anchor]!.size, frame.scale[anchor]!) + 5), 0, TAU); g.stroke();
   }
 
   const placed: number[][] = [];
@@ -255,8 +259,8 @@ export function paintMarks(
   };
   // A star's name goes above it, or below when that is taken.
   const starLabel = (i: number, force = false) => {
-    const x = frame.x[i]!, y = frame.y[i]! - 16;
-    label(stars[i]!.title, [[x, y], [x, y + 40]], 600, 16, 1, force);
+    const x = frame.x[i]!, y = frame.y[i]!, off = Math.max(16, starRadius(stars[i]!.size, frame.scale[i]!) + 9);
+    label(stars[i]!.title, [[x, y - off], [x, y + off + 8]], 600, 16, 1, force);
   };
 
   // From far away the galaxies are named; closer in, the constellations.
@@ -266,8 +270,15 @@ export function paintMarks(
     // and above it after all when every one of those is taken.
     galaxies.forEach((gal, i) => {
       if (Number.isNaN(frame.gx[i]!)) return;
-      const x = frame.gx[i]!, y = frame.gy[i]!, r = gal.radius * frame.gs[i]!;
-      label(gal.project, [[x, y - r * 0.95 - 14], [x, y + r + 22], [x + r, y + 7, true]], 600, 21, 1, true);
+      // Where its disc ends on screen: a tilted one is lower than its radius.
+      const x = frame.gx[i]!, y = frame.gy[i]!;
+      let up = 0, down = 0, right = 0;
+      for (const pt of sky.rings[i]![2]!) {
+        const p = proj(pt[0], pt[1], pt[2]);
+        if (!p) continue;
+        up = Math.max(up, y - p[1]); down = Math.max(down, p[1] - y); right = Math.max(right, p[0] - x);
+      }
+      label(gal.project, [[x, y - up - 10], [x, y + down + 24], [x + right + 6, y + 7, true]], 600, 21, 1, true);
     });
     names = placed.length;
   }
@@ -279,10 +290,22 @@ export function paintMarks(
     if (frame.on[i]) starLabel(i, k < 2);
   });
   if (!wide) {
+    const extents = new Map<number, { x: number; top: number; bottom: number }>();
+    stars.forEach((s, i) => {
+      if (!frame.on[i] || s.constellation < 0) return;
+      const r = starRadius(s.size, frame.scale[i]!), x = frame.x[i]!, top = frame.y[i]! - r, bottom = frame.y[i]! + r;
+      const box = extents.get(s.constellation);
+      if (!box) { extents.set(s.constellation, { x, top, bottom }); return; }
+      if (top < box.top) { box.top = top; box.x = x; }
+      if (bottom > box.bottom) box.bottom = bottom;
+    });
     for (const c of constellations) {
       if (marks.focus !== null && c.project !== marks.focus) continue;
       const p = proj(c.x, c.y, c.z);
-      if (p && p[3] < cam.dist * 1.9) label(c.name, [[p[0], p[1]], [p[0], p[1] + 40]], 500, 16, 0.85);
+      if (!p || p[3] >= cam.dist * 1.9) continue;
+      // The name goes above the topmost star on screen, else below the lowest, not on the stars.
+      const box = extents.get(c.id);
+      if (box) label(c.name, [[box.x, box.top - 14], [box.x, box.bottom + 26]], 500, 16, 0.85);
     }
     if (marks.match) {
       let shown = 0;

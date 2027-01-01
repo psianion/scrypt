@@ -38,7 +38,7 @@ export interface UniverseStar {
   x: number;
   y: number;
   z: number;
-  /** 0.8 to 3.2, growing with the length of the note. */
+  /** 0.8 for a note with no links, growing with each note it is linked to, up to 5. */
   size: number;
   modified: string | null;
   embedded: boolean;
