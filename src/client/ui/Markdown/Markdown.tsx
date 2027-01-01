@@ -1,15 +1,21 @@
 import { useMemo } from "react";
 import MarkdownIt from "markdown-it";
+import { linkHref, resolveLink } from "./links";
 import "./Markdown.css";
 
 export interface MarkdownProps {
   source: string;
   className?: string;
+  /** Path of the note the text comes from, which its relative links start at. */
+  notePath?: string;
 }
 
 // html: false makes HTML written in a note come out as visible text instead
 // of markup, so pasted text cannot run scripts or add elements.
 const md = new MarkdownIt({ html: false, linkify: true });
+// Only full addresses become links. ".md" is also a country domain, so without
+// this a bare file name such as README.md would link to a website.
+md.linkify.set({ fuzzyLink: false });
 
 const WIKILINK = /\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/y;
 
@@ -60,16 +66,27 @@ function isOtherOrigin(href: string): boolean {
   }
 }
 
-md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
-  if (isOtherOrigin(String(tokens[idx].attrGet("href")))) {
-    tokens[idx].attrSet("target", "_blank");
-    tokens[idx].attrSet("rel", "noopener noreferrer");
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx];
+  if (typeof env?.notePath === "string" && token.attrGet("class") !== "md-wikilink") {
+    const target = resolveLink(String(token.attrGet("href")), env.notePath);
+    // A link that leads nowhere keeps its text but cannot be followed.
+    if (!target) token.attrs = null;
+    else token.attrSet("href", linkHref(target));
+  }
+  if (isOtherOrigin(String(token.attrGet("href")))) {
+    token.attrSet("target", "_blank");
+    token.attrSet("rel", "noopener noreferrer");
   }
   return self.renderToken(tokens, idx, options);
 };
 
-export function Markdown({ source, className }: MarkdownProps) {
-  const html = useMemo(() => md.render(source), [source]);
+export function renderMarkdown(source: string, notePath?: string): string {
+  return md.render(source, { notePath });
+}
+
+export function Markdown({ source, className, notePath }: MarkdownProps) {
+  const html = useMemo(() => renderMarkdown(source, notePath), [source, notePath]);
   return (
     <div
       className={["markdown", className].filter(Boolean).join(" ")}

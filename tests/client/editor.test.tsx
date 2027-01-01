@@ -137,6 +137,62 @@ describe("Editor header", () => {
   });
 });
 
+describe("Editor links", () => {
+  const TEXT: Record<string, string> = {
+    "notes/a.md": "# A\n\n[to b](sub/b.md#part) [gone](gone.md) [web](https://example.com/)",
+    "notes/sub/b.md": "# B\n\n## Part\n\ntext",
+  };
+
+  function openNoteA() {
+    globalThis.fetch = (async (url: string) => {
+      if (!url.startsWith("/api/notes/")) return new Response("{}");
+      const path = url.slice("/api/notes/".length);
+      if (!(path in TEXT)) return new Response("{}", { status: 404, statusText: "Not Found" });
+      return new Response(JSON.stringify({
+        path, title: path, content: TEXT[path], tags: [], created: "", modified: "",
+        aliases: [], frontmatter: {}, backlinks: [],
+      }));
+    }) as any;
+    renderEditor("notes/a.md");
+  }
+
+  async function clickLink(name: string) {
+    const link = await waitFor(() => {
+      const el = Array.from(document.querySelectorAll(".cm-md-link")).find((e) => e.textContent === name);
+      if (!el) throw new Error(`no link ${name}`);
+      return el;
+    });
+    fireEvent.mouseDown(link);
+    fireEvent.click(link);
+  }
+
+  test("a relative link opens the note it names", async () => {
+    openNoteA();
+    await clickLink("to b");
+    await waitFor(() => expect(document.querySelector(".cm-content")!.textContent).toContain("Part"));
+    expect(screen.getByText("notes/sub/b.md")).toBeDefined();
+  });
+
+  test("a link to a note that does not exist says so", async () => {
+    openNoteA();
+    await clickLink("gone");
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not open notes/gone.md");
+  });
+
+  test("a web link opens in a new tab with no opener", async () => {
+    const calls: unknown[][] = [];
+    const original = window.open;
+    window.open = ((...args: unknown[]) => (calls.push(args), null)) as typeof window.open;
+    try {
+      openNoteA();
+      await clickLink("web");
+    } finally {
+      window.open = original;
+    }
+    expect(calls).toEqual([["https://example.com/", "_blank", "noopener,noreferrer"]]);
+  });
+});
+
 describe("Editor failures and outside changes", () => {
   const note = (content: string) =>
     new Response(JSON.stringify({

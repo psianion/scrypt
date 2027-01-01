@@ -157,6 +157,12 @@ describe("FolderTree render", () => {
     expect(screen.queryByText("B")).toBeNull();
   });
 
+  test("a note's row has the full name as its tooltip", () => {
+    const title = "Asset standards, tasks for the second pass over the shelves";
+    render(<FolderTree notes={[{ ...NOTES[0]!, title }]} currentPath={`/note/${NOTES[0]!.path}`} />);
+    expect(screen.getByText(title).getAttribute("title")).toBe(title);
+  });
+
   test("show-all-types toggle reveals empty buckets under each project", () => {
     const { rerender, container } = render(
       <FolderTree notes={NOTES} showAllTypes={false} />,

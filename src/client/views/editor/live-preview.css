@@ -33,6 +33,7 @@
   text-decoration-color: var(--accent);
   text-underline-offset: 3px;
 }
+.cm-md-openable { cursor: pointer; }
 
 .cm-md-bullet { color: var(--text-muted); }
 .cm-md-task {
@@ -60,6 +61,27 @@
 .cm-line.cm-md-table { font-family: var(--font-mono); font-size: 13px; }
 .cm-line.cm-md-codeblock { background-color: var(--surface); }
 .cm-line.cm-md-fence { color: var(--text-muted); }
+/* A hidden fence leaves a thin strip that pads the code. */
+.cm-line.cm-md-fence-hidden { font-size: 6px; }
+
+/* A table that is not being edited. The editor measures the outer element,
+   which therefore has padding and no margin. */
+.cm-md-table-widget { padding: 0 10px; cursor: default; }
+.cm-md-table-box {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  /* The editor lets text break anywhere, which would crush the columns. */
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.cm-md-table-box th,
+.cm-md-table-box td { padding: 8px 14px; line-height: 1.5; vertical-align: top; }
+.cm-md-table-box td { border-top: 1px solid var(--border-subtle); }
+.cm-md-table-box th { border-bottom: 0; }
+/* Keeps text in a wide table from being squeezed to one word a line. */
+.cm-md-table-box th + th { min-width: 96px; }
 
 .cm-md-hr {
   display: inline-block;

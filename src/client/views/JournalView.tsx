@@ -149,7 +149,7 @@ export function JournalView() {
               <time dateTime={e.id} title={formatLocalEntryDateTime(e.id)}>
                 {formatLocalTime(e.id)}
               </time>
-              <Markdown source={e.body} className="today-entry-body" />
+              <Markdown source={e.body} className="today-entry-body" notePath={`journal/${date}.md`} />
             </article>
           ))}
         </div>

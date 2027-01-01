@@ -80,6 +80,27 @@ describe("Markdown", () => {
     expect(auto.getAttribute("target")).toBe("_blank");
   });
 
+  test("leaves bare file names as text", () => {
+    const { container } = render(<Markdown source="See README.md and docs/plan.md." />);
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  test("resolves links from the note the text comes from", () => {
+    const source =
+      "[a](b.md) [b](../spec/c%20d.md#top) [c](#here) [d](https://example.com/x) [e](/note/n/f.md) [[Wiki]] [f](photo.png) [g](mailto:a@b.c)";
+    const { container } = render(<Markdown source={source} notePath="projects/dnd/plan/a.md" />);
+    expect(Array.from(container.querySelectorAll("a")).map((a) => a.getAttribute("href"))).toEqual([
+      "/note/projects/dnd/plan/b.md",
+      "/note/projects/dnd/spec/c%20d.md#top",
+      "/note/projects/dnd/plan/a.md#here",
+      "https://example.com/x",
+      "/note/n/f.md",
+      "/search?q=Wiki",
+      null,
+      null,
+    ]);
+  });
+
   test("shows HTML in the source as text", () => {
     const source = "<script>alert(1)</script>\n\nbefore <img src=x onerror=alert(1)> after";
     const { container } = render(<Markdown source={source} />);

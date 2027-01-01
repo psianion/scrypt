@@ -75,7 +75,7 @@ function markWords(root: HTMLElement, words: string[]): void {
  * A passage as Markdown with the query's words marked. The marks go on the
  * rendered text, so they cannot change how the source is read as Markdown.
  */
-function Passage({ source, words }: { source: string; words: string[] }) {
+function Passage({ source, words, notePath }: { source: string; words: string[]; notePath: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const marked = words.join(" ");
   useLayoutEffect(() => {
@@ -84,7 +84,7 @@ function Passage({ source, words }: { source: string; words: string[] }) {
   // The key makes React render an unmarked copy when the text or words change.
   return (
     <div ref={ref}>
-      <Markdown key={`${marked}\n${source}`} source={source} className="search-passage" />
+      <Markdown key={`${marked}\n${source}`} source={source} className="search-passage" notePath={notePath} />
     </div>
   );
 }
@@ -137,14 +137,14 @@ function Preview({ row, onOpen }: { row: Row; onOpen: () => void }) {
           : row.path}
       </div>
       <h2 className="search-preview-title">{row.title}</h2>
-      {before.trim() && <Markdown source={before} className="search-context" />}
+      {before.trim() && <Markdown source={before} className="search-context" notePath={row.path} />}
       {hit.trim() && (
         <div className="search-hit" data-testid="search-hit">
-          <Markdown source={hit} />
+          <Markdown source={hit} notePath={row.path} />
         </div>
       )}
-      {after.trim() && <Markdown source={after} className="search-context" />}
-      {plain.trim() && <Markdown source={plain} />}
+      {after.trim() && <Markdown source={after} className="search-context" notePath={row.path} />}
+      {plain.trim() && <Markdown source={plain} notePath={row.path} />}
       <Link to={`/note/${row.path}`} className="search-open" onClick={onOpen}>
         Open note
       </Link>
@@ -425,7 +425,7 @@ export function SearchView() {
                           {r.project && r.doc_type ? `${r.project} / ${r.doc_type}` : r.path}
                         </span>
                       </div>
-                      {r.passage?.text.trim() && <Passage source={r.passage.text} words={words} />}
+                      {r.passage?.text.trim() && <Passage source={r.passage.text} words={words} notePath={r.path} />}
                       {meta && <div className="search-meta">{meta}</div>}
                     </Link>
                   );
