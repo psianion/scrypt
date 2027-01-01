@@ -89,6 +89,37 @@ describe("reindexNote", () => {
     expect(row.title).toBe("Beta Updated");
   });
 
+  test("removeNote drops the note's chunks and sections, even with no notes row", async () => {
+    const seed = (path: string) => {
+      db.query(
+        `INSERT INTO note_chunk_embeddings
+           (note_path, chunk_id, chunk_text, start_line, end_line, model, dims, vector, content_hash, created_at)
+         VALUES (?, 'c0', 'text', 0, 1, 'm', 1, x'0000803f', 'h', 0)`,
+      ).run(path);
+      db.query(
+        `INSERT INTO note_sections (id, note_path, heading_slug, heading_text, level, start_line, end_line)
+         VALUES (?, ?, 's', 'S', 2, 0, 1)`,
+      ).run(`${path}:s`, path);
+    };
+    const left = (path: string) => ({
+      chunks: (db.query("SELECT count(*) AS n FROM note_chunk_embeddings WHERE note_path = ?").get(path) as any).n,
+      sections: (db.query("SELECT count(*) AS n FROM note_sections WHERE note_path = ?").get(path) as any).n,
+    });
+
+    await writeTestNote("notes/gone.md", "---\ntitle: Gone\n---\nBody.");
+    await indexer.reindexNote("notes/gone.md");
+    seed("notes/gone.md");
+    seed("notes/kept.md");
+    await indexer.removeNote("notes/gone.md");
+    expect(left("notes/gone.md")).toEqual({ chunks: 0, sections: 0 });
+    expect(left("notes/kept.md")).toEqual({ chunks: 1, sections: 1 });
+
+    // A move renames the notes row first; the old path must still be cleaned.
+    seed("notes/moved-away.md");
+    await indexer.removeNote("notes/moved-away.md");
+    expect(left("notes/moved-away.md")).toEqual({ chunks: 0, sections: 0 });
+  });
+
   test("skips update when content_hash matches", async () => {
     await writeTestNote("notes/c.md", "---\ntitle: Gamma\n---\nSame.");
     await indexer.reindexNote("notes/c.md");

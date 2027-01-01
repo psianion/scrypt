@@ -22,6 +22,12 @@ export interface MoveCtx {
   db: Database;
   vaultDir: string;
   oldPath: string;
+  /**
+   * Indexes the note at its new path before the response goes out. Without
+   * it the new path has no sections or keyword row until the file watcher
+   * gets to it, and a missed watcher event leaves it that way.
+   */
+  reindex?: (path: string) => Promise<void>;
 }
 
 interface MoveBody {
@@ -101,7 +107,19 @@ export async function moveNoteHandler(
       newPath,
       ctx.oldPath,
     ]);
+    // The text did not change, so its vectors are still right: carry the
+    // chunks to the new path, where the next reindex reuses them by content
+    // and drops the old ids. Section ids are built from the path; the reindex
+    // writes new ones.
+    ctx.db.run(`DELETE FROM note_chunk_embeddings WHERE note_path = ?`, [newPath]);
+    ctx.db.run(`UPDATE note_chunk_embeddings SET note_path = ? WHERE note_path = ?`, [
+      newPath,
+      ctx.oldPath,
+    ]);
+    ctx.db.run(`DELETE FROM note_sections WHERE note_path = ?`, [ctx.oldPath]);
   })();
+
+  await ctx.reindex?.(newPath);
 
   return Response.json({
     ok: true,

@@ -198,3 +198,50 @@ test("move rejects invalid project slug", async () => {
     ctx.cleanup();
   }
 });
+
+test("POST move carries the chunks to the new path and drops the old sections", async () => {
+  const ctx = buildCtx();
+  try {
+    const oldPath = seedNote(ctx, { project: "_inbox", doc_type: "research", slug: "carried" });
+    ctx.db.run(
+      `INSERT INTO note_chunk_embeddings
+         (note_path, chunk_id, chunk_text, start_line, end_line, model, dims, vector, content_hash, created_at)
+       VALUES (?, 'c0', 'text', 0, 1, 'm', 1, x'0000803f', 'h', 0)`,
+      [oldPath],
+    );
+    ctx.db.run(
+      `INSERT INTO note_sections (id, note_path, heading_slug, heading_text, level, start_line, end_line)
+       VALUES ('old:s', ?, 's', 'S', 2, 0, 1)`,
+      [oldPath],
+    );
+
+    const req = new Request("http://x/api/notes/move", {
+      method: "POST",
+      body: JSON.stringify({ project: "dbtmg", doc_type: "research" }),
+    });
+    const reindexed: string[] = [];
+    const res = await moveNoteHandler(req, {
+      db: ctx.db as unknown as Database,
+      vaultDir: ctx.vaultDir,
+      oldPath,
+      reindex: async (path) => {
+        reindexed.push(path);
+      },
+    });
+    expect(res.status).toBe(200);
+    const newPath = "projects/dbtmg/research/carried.md";
+    // Indexed at the new path before the response, not left to the watcher.
+    expect(reindexed).toEqual([newPath]);
+    const chunkPaths = ctx.db
+      .query<{ note_path: string }, []>("SELECT note_path FROM note_chunk_embeddings")
+      .all()
+      .map((r) => r.note_path);
+    expect(chunkPaths).toEqual([newPath]);
+    const sections = ctx.db
+      .query<{ n: number }, [string]>("SELECT count(*) AS n FROM note_sections WHERE note_path = ?")
+      .get(oldPath)!.n;
+    expect(sections).toBe(0);
+  } finally {
+    ctx.cleanup();
+  }
+});

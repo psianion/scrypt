@@ -33,6 +33,7 @@ import { ChunkEmbeddingsRepo } from "./embeddings/chunks-repo";
 import { createEngine } from "./embeddings/create-engine";
 import { EmbedClient, type WorkerLike } from "./embeddings/client";
 import { recoverPendingEmbeds } from "./embeddings/recovery";
+import { pruneOrphanChunks } from "./embeddings/prune";
 import { embedHealthRoutes } from "./api/health";
 import { syncRoutes } from "./api/sync";
 import { ProgressBus } from "./embeddings/progress";
@@ -392,6 +393,14 @@ if (import.meta.main) {
   // notes added / mutated while scrypt was down.
   if (process.env.SCRYPT_EMBED_DISABLE !== "1") {
     app.ready
+      .then(() => {
+        const pruned = pruneOrphanChunks(app.db);
+        if (pruned.chunks > 0 || pruned.sections > 0) {
+          console.log(
+            `embed-prune: removed ${pruned.chunks} chunks and ${pruned.sections} sections of notes that no longer exist`,
+          );
+        }
+      })
       .then(() =>
         recoverPendingEmbeds({
           vaultDir: config.vaultPath,

@@ -200,6 +200,7 @@ export function notesRoutes(
         db,
         vaultDir,
         oldPath: params.path,
+        reindex: (path) => indexer.reindexNote(path),
       });
     });
   }
