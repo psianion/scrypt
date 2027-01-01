@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { join, dirname, posix } from "node:path";
 import type { FileManager } from "./file-manager";
+import { ftsMatch } from "./fts-query";
 import {
   parseFrontmatter,
   extractTags,
@@ -350,16 +351,18 @@ export class Indexer {
   }
 
   search(query: string): SearchResult[] {
-    const rows = this.db
-      .query(
-        `SELECT n.path, n.title, snippet(notes_fts, 1, '<b>', '</b>', '...', 32) as snippet
+    const stmt = this.db.query(
+      `SELECT n.path, n.title, snippet(notes_fts, 1, '<b>', '</b>', '...', 32) as snippet
          FROM notes_fts
          JOIN notes n ON n.id = notes_fts.rowid
          WHERE notes_fts MATCH ?
          ORDER BY notes_fts.rank
          LIMIT 50`
-      )
-      .all(query) as { path: string; title: string; snippet: string }[];
+    );
+    const rows = ftsMatch(
+      query,
+      (match) => stmt.all(match) as { path: string; title: string; snippet: string }[],
+    );
 
     return rows.map((r) => ({
       path: r.path,

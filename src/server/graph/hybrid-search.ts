@@ -10,6 +10,7 @@ import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 import { searchChunks, groupByNote } from "../embeddings/search";
 import type { GraphSnapshot } from "./snapshot";
 import { buildGraphSnapshot } from "./snapshot";
+import { ftsMatch } from "../fts-query";
 
 export const RRF_K = 60;
 export const PROXIMITY_MAX_HOPS = 3;
@@ -42,9 +43,8 @@ function ftsRanks(db: Database, query: string): Map<string, { rank: number; titl
   const out = new Map<string, { rank: number; title: string }>();
   let rows: FtsRow[];
   try {
-    rows = db
-      .query<FtsRow, [string]>(
-        `SELECT notes_fts.path AS path,
+    const stmt = db.query<FtsRow, [string]>(
+      `SELECT notes_fts.path AS path,
                 COALESCE(n.title, notes_fts.title) AS title,
                 bm25(notes_fts) AS bm25
          FROM notes_fts
@@ -52,8 +52,8 @@ function ftsRanks(db: Database, query: string): Map<string, { rank: number; titl
          WHERE notes_fts MATCH ?
          ORDER BY bm25(notes_fts) ASC
          LIMIT 50`,
-      )
-      .all(query);
+    );
+    rows = ftsMatch(query, (match) => stmt.all(match));
   } catch {
     return out;
   }
