@@ -78,7 +78,7 @@ interface NoteMeta {
 export const semanticSearchTool: ToolDef<Input, Output> = {
   name: "semantic_search",
   description:
-    "Embeds the query and returns notes whose chunks are most similar by cosine. Supports project/doc_type/thread filters (ingest-v3).",
+    "Semantic-only search: embeds the query and returns notes whose chunks are most similar by cosine, with raw scores. Prefer `search`, which also matches keywords. Supports project/doc_type/thread filters (ingest-v3).",
   inputSchema: {
     type: "object",
     properties: {

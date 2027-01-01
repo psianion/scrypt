@@ -6,6 +6,7 @@ import { addSectionSummaryTool } from "./add-section-summary";
 import { addEdgeTool } from "./add-edge";
 import { removeEdgeTool } from "./remove-edge";
 import { getNoteTool } from "./get-note";
+import { searchTool } from "./search";
 import { searchNotesTool } from "./search-notes";
 import { semanticSearchTool } from "./semantic-search";
 import { findSimilarTool } from "./find-similar";
@@ -28,6 +29,7 @@ export function registerAllTools(registry: ToolRegistry): void {
   registry.register(addEdgeTool);
   registry.register(removeEdgeTool);
   registry.register(getNoteTool);
+  registry.register(searchTool);
   registry.register(searchNotesTool);
   registry.register(semanticSearchTool);
   registry.register(findSimilarTool);

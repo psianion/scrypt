@@ -17,6 +17,13 @@ import { semanticFloor } from "../embeddings/relevance";
 export const RRF_K = 60;
 export const PROXIMITY_MAX_HOPS = 3;
 
+/** The part of a note that best answers the query. Lines count from 0 in the note body. */
+export interface HybridPassage {
+  text: string;
+  start_line: number | null;
+  end_line: number | null;
+}
+
 export interface HybridHit {
   path: string;
   title: string;
@@ -24,6 +31,8 @@ export interface HybridHit {
   fts_rank: number | null;
   sem_rank: number | null;
   hop_distance: number | null;
+  /** Only with `passages: true`. */
+  passage?: HybridPassage;
 }
 
 export interface HybridSearchOpts {
@@ -32,6 +41,8 @@ export interface HybridSearchOpts {
   focus?: string | null;
   /** Narrows both the keyword and the semantic side before ranking. */
   filter?: NoteFilter;
+  /** Attach the best passage of each returned note. */
+  passages?: boolean;
   snapshot?: GraphSnapshot | null;
   engine?: EngineLike;
   embeddings?: ChunkEmbeddingsRepo;
@@ -72,13 +83,18 @@ function ftsRanks(
   return out;
 }
 
+interface SemanticRank {
+  rank: number;
+  passage: HybridPassage;
+}
+
 async function semanticRanks(
   query: string,
   engine: EngineLike,
   embeddings: ChunkEmbeddingsRepo,
   allowed: Set<string> | null,
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+): Promise<Map<string, SemanticRank>> {
+  const out = new Map<string, SemanticRank>();
   let vectors: Float32Array[];
   try {
     vectors = await engine.embedBatch([query], "query");
@@ -97,9 +113,49 @@ async function semanticRanks(
   // the FTS builder's `if (!out.has(...))` guard. Without this the last (worst)
   // duplicate would win and journal notes would rank lower in RRF, not higher.
   grouped.forEach((g, i) => {
-    if (!out.has(g.note_path)) out.set(g.note_path, i + 1);
+    if (!out.has(g.note_path)) {
+      out.set(g.note_path, {
+        rank: i + 1,
+        passage: { text: g.chunk_text, start_line: g.start_line, end_line: g.end_line },
+      });
+    }
   });
   return out;
+}
+
+/**
+ * Passage for a note found by keywords only: its stored chunk holding the most
+ * query words, or the start of its text when it has no chunks yet.
+ */
+function keywordPassage(
+  db: Database,
+  path: string,
+  query: string,
+  embeddings: ChunkEmbeddingsRepo | undefined,
+  model: string | undefined,
+): HybridPassage {
+  const chunks = embeddings && model ? embeddings.listByNote(path, model) : [];
+  if (chunks.length > 0) {
+    const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])];
+    let best = chunks[0]!;
+    let bestCount = -1;
+    for (const c of [...chunks].sort((a, b) => a.start_line - b.start_line)) {
+      const text = c.chunk_text.toLowerCase();
+      const count = words.filter((w) => text.includes(w)).length;
+      if (count > bestCount) {
+        best = c;
+        bestCount = count;
+      }
+    }
+    return { text: best.chunk_text, start_line: best.start_line, end_line: best.end_line };
+  }
+  const row = db
+    .query<{ content: string | null }, [string]>(
+      `SELECT f.content AS content FROM notes n
+         JOIN notes_fts f ON f.rowid = n.id WHERE n.path = ?`,
+    )
+    .get(path);
+  return { text: row?.content ?? "", start_line: null, end_line: null };
 }
 
 function buildAdjacency(snap: GraphSnapshot): Map<string, Set<string>> {
@@ -147,7 +203,7 @@ export async function hybridSearch(
   const sem =
     opts.engine && opts.embeddings
       ? await semanticRanks(q, opts.engine, opts.embeddings, filteredPaths(db, opts.filter))
-      : new Map<string, number>();
+      : new Map<string, SemanticRank>();
 
   const allPaths = new Set<string>([...fts.keys(), ...sem.keys()]);
   if (allPaths.size === 0) return [];
@@ -173,7 +229,7 @@ export async function hybridSearch(
   const results: HybridHit[] = [];
   for (const path of allPaths) {
     const ftsRank = fts.get(path)?.rank ?? null;
-    const semRank = sem.get(path) ?? null;
+    const semRank = sem.get(path)?.rank ?? null;
     const ftsContrib = ftsRank !== null ? 1 / (RRF_K + ftsRank) : 0;
     const semContrib = semRank !== null ? 1 / (RRF_K + semRank) : 0;
     let score = ftsContrib + semContrib;
@@ -196,5 +252,13 @@ export async function hybridSearch(
   }
 
   results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit);
+  const top = results.slice(0, limit);
+  if (opts.passages) {
+    for (const hit of top) {
+      hit.passage =
+        sem.get(hit.path)?.passage ??
+        keywordPassage(db, hit.path, q, opts.embeddings, opts.engine?.model);
+    }
+  }
+  return top;
 }

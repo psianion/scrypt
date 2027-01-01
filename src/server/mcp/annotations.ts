@@ -18,6 +18,7 @@ const destructive = (title: string): ToolAnnotations => ({ title, readOnlyHint: 
 export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   // Read
   get_note: ro("Read note"),
+  search: ro("Search notes"),
   search_notes: ro("Search notes (keyword)"),
   semantic_search: ro("Search notes (semantic)"),
   find_similar: ro("Find similar notes"),
