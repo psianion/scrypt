@@ -64,3 +64,19 @@ test("appendEntry inserts in chronological (id) order", () => {
     "2026-06-09T17:30:00.000Z",
   ]);
 });
+
+test("a ## heading inside an entry stays in that entry", () => {
+  for (const body of ["morning\n\n## Plan\n\nbuy milk", "## Plan\nbuy milk", "\\## already escaped", "```\n## comment\n```"]) {
+    const doc = appendEntry(parseJournalDoc("2026-06-09", SAMPLE), "2026-06-09T18:00:00.000Z", body);
+    const again = parseJournalDoc("2026-06-09", serializeJournalDoc(doc));
+    expect(again.entries).toHaveLength(3);
+    expect(again.entries[2]!.body).toBe(body);
+  }
+});
+
+test("a section typed into the file by hand stays apart from the entries around it", () => {
+  const typed = parseJournalDoc("2026-06-09", `${SAMPLE}\n## Evening\n\nread a book\n`);
+  const saved = serializeJournalDoc(appendEntry(typed, "2026-06-09T18:00:00.000Z", "later"));
+  const evening = parseJournalDoc("2026-06-09", saved).entries.find((e) => e.id === "Evening");
+  expect(evening?.body).toBe("read a book");
+});
