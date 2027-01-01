@@ -141,6 +141,7 @@ The CLI writes a sensible `.env` for you. The knobs worth knowing:
 | `SCRYPT_HUB_URL` | — | Tailnet URL of the sync hub; unset on the hub itself |
 | `SCRYPT_STATIC_DIR` | repo `dist` | Where the built UI is served from (falls back to `<vault>/dist`) |
 | `SCRYPT_GIT_AUTOCOMMIT` | `0` | `1` snapshots the vault every 15 min |
+| `SCRYPT_BACKUP_DIR` | `<vault>-backups` next to the vault | Where "Back up now" in Settings writes its dated copies of the vault and database; must be outside the vault |
 | `SCRYPT_EMBED_DISABLE` | `0` | `1` skips embeddings entirely |
 | `SCRYPT_EMBED_MODEL` | `Xenova/bge-small-en-v1.5` | Local embedding model, downloaded once into `<vault>/.scrypt/embed-cache` |
 | `SCRYPT_EMBED_URL` | — | Embed through a server with a `/v1/embeddings` endpoint instead (`llama-server --embedding`, Ollama), e.g. `http://127.0.0.1:8081/v1`. Needs `SCRYPT_EMBED_MODEL` set to the model that server runs |

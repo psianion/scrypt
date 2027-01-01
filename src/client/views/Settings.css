@@ -1,0 +1,153 @@
+/* src/client/views/Settings.css
+ * One centred column of outlined panels. Each panel is a list of rows:
+ * a muted label, the value, and sometimes a button on the right.
+ */
+
+.settings {
+  height:     100%;
+  overflow-y: auto;
+}
+
+.settings-page {
+  display:              flex;
+  flex-direction:       column;
+  gap:                  10px;
+  width:                100%;
+  max-width:            780px;
+  margin:               0 auto;
+  padding:              6px 16px 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-title {
+  margin:      8px 0 6px;
+  font:        italic 600 40px var(--font-chart);
+  line-height: 1.1;
+}
+
+.settings-panel {
+  padding:       4px 18px 8px;
+  border:        1px solid var(--border);
+  border-radius: 14px;
+}
+
+.settings-panel h2 {
+  margin:      12px 0 8px;
+  font-size:   17px;
+  font-weight: 500;
+}
+
+.settings-row {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         6px 16px;
+  min-height:  48px;
+  margin:      0;
+  padding:     6px 0;
+  border-top:  1px solid var(--border-subtle);
+}
+
+.settings-label {
+  flex:  0 0 170px;
+  color: var(--text-muted);
+}
+
+.settings-value {
+  flex:      1 1 220px;
+  min-width: 0;
+}
+
+.settings-mono {
+  font-family:   var(--font-mono);
+  font-size:     13px;
+  overflow-wrap: anywhere;
+}
+
+/* What a button just did, under the value it belongs to. */
+.settings-note {
+  display:       block;
+  margin-top:    2px;
+  font-size:     13px;
+  color:         var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-hint {
+  font-size: 13px;
+  color:     var(--text-muted);
+}
+
+.settings-state {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         6px 16px;
+  margin:      0;
+  padding:     14px 18px;
+  color:       var(--text-muted);
+}
+
+.settings-button {
+  min-height:    34px;
+  padding:       0 14px;
+  border:        1px solid var(--border);
+  border-radius: 17px;
+  background:    transparent;
+  color:         var(--text);
+  font:          inherit;
+  cursor:        pointer;
+}
+
+.settings-button:hover {
+  background: var(--surface-hover);
+}
+
+.settings-button[data-solid] {
+  border-color: var(--text);
+  background:   var(--text);
+  color:        var(--bg);
+}
+
+.settings-button[data-solid]:hover {
+  border-color: var(--text-strong);
+  background:   var(--text-strong);
+}
+
+.settings-button:disabled {
+  opacity: 0.6;
+  cursor:  default;
+}
+
+.settings-options {
+  display:       inline-flex;
+  padding:       3px;
+  border:        1px solid var(--border);
+  border-radius: 20px;
+}
+
+.settings-option {
+  min-height:    32px;
+  padding:       0 14px;
+  border:        0;
+  border-radius: 16px;
+  background:    transparent;
+  color:         var(--text);
+  font:          inherit;
+  cursor:        pointer;
+}
+
+.settings-option:hover {
+  background: var(--surface-hover);
+}
+
+.settings-option[aria-pressed="true"] {
+  background: var(--text);
+  color:      var(--bg);
+}
+
+.settings-button:focus-visible,
+.settings-option:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 2px;
+}

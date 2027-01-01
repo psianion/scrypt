@@ -37,6 +37,7 @@ import { pruneOrphanChunks } from "./embeddings/prune";
 import { EmbedRetryQueue } from "./embeddings/retry";
 import { embedHealthRoutes } from "./api/health";
 import { syncRoutes } from "./api/sync";
+import { settingsRoutes } from "./api/settings";
 import { ProgressBus } from "./embeddings/progress";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
@@ -245,6 +246,34 @@ export function createApp(config: AppConfig) {
     return token === scryptConfig.authToken ? "local" : null;
   }, () => readSchemaDoc(config.vaultPath));
 
+  // Walks the vault and embeds whatever is missing or changed. Startup and the
+  // Settings screen both start it here, so only one walk runs at a time.
+  let embedWalk: Promise<unknown> | null = null;
+  const embedMissing = (): boolean => {
+    if (embedWalk || process.env.SCRYPT_EMBED_DISABLE === "1") return false;
+    embedWalk = recoverPendingEmbeds({
+      vaultDir: config.vaultPath,
+      client: wave8EmbedClient,
+      log: (line) => console.log(line),
+      onFail: (path) => embedRetry.add(path),
+    })
+      .catch((err) => {
+        console.error("[embed-recover] crashed:", err);
+      })
+      .finally(() => {
+        embedWalk = null;
+      });
+    return true;
+  };
+  settingsRoutes(router, {
+    db,
+    vaultPath: config.vaultPath,
+    engine: wave8Engine,
+    embedRetry,
+    tools: mcpRegistry.listTools().length,
+    embedMissing,
+  });
+
   let autocommit: AutocommitLoop | undefined;
   if (scryptConfig.gitAutocommit) {
     initRepo(config.vaultPath).catch((e) =>
@@ -358,6 +387,7 @@ export function createApp(config: AppConfig) {
     ingestRouter,
     embedClient: wave8EmbedClient,
     embedRetry,
+    embedMissing,
     stop: () => {
       embedRetry.stop();
       autocommit?.stop();
@@ -414,14 +444,9 @@ if (import.meta.main) {
           );
         }
       })
-      .then(() =>
-        recoverPendingEmbeds({
-          vaultDir: config.vaultPath,
-          client: app.embedClient,
-          log: (line) => console.log(line),
-          onFail: (path) => app.embedRetry.add(path),
-        }),
-      )
+      .then(() => {
+        app.embedMissing();
+      })
       .catch((err) => {
         console.error("[embed-recover] crashed:", err);
       });

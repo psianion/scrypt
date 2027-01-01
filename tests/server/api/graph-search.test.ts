@@ -107,4 +107,49 @@ describe("GET /api/graph/search", () => {
     expect(near?.hop_distance).toBe(1);
     expect(far?.hop_distance).toBe(null);
   });
+
+  test("passages=1 adds the passage and where the note is filed", async () => {
+    seedNote(db, "projects/garden/guide/beds.md", "Beds", "raised beds need compost");
+    db.query(`UPDATE notes SET project = 'garden', doc_type = 'guide' WHERE path = ?`).run(
+      "projects/garden/guide/beds.md",
+    );
+    seedNote(db, "loose.md", "Loose", "compost heap");
+    const res = await router.handle(
+      new Request("http://x/api/graph/search?q=compost&passages=1"),
+    );
+    if (!res) throw new Error("no response");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      hits: Array<{
+        path: string;
+        project: string | null;
+        doc_type: string | null;
+        passage: { text: string; start_line: number | null; end_line: number | null };
+      }>;
+    };
+    const beds = body.hits.find((h) => h.path === "projects/garden/guide/beds.md")!;
+    expect(beds.project).toBe("garden");
+    expect(beds.doc_type).toBe("guide");
+    expect(beds.passage.text).toContain("raised beds need compost");
+    const loose = body.hits.find((h) => h.path === "loose.md")!;
+    expect(loose.project).toBe(null);
+    expect(loose.doc_type).toBe(null);
+  });
+
+  test("without passages the hits keep their old shape", async () => {
+    seedNote(db, "a.md", "Alpha", "alpha foo bar");
+    const res = await router.handle(
+      new Request("http://x/api/graph/search?q=foo"),
+    );
+    if (!res) throw new Error("no response");
+    const body = (await res.json()) as { hits: Array<Record<string, unknown>> };
+    expect(Object.keys(body.hits[0]!).sort()).toEqual([
+      "fts_rank",
+      "hop_distance",
+      "path",
+      "score",
+      "sem_rank",
+      "title",
+    ]);
+  });
 });

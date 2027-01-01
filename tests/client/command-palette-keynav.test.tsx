@@ -12,22 +12,32 @@ import {
   cleanup,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { CommandPalette } from "../../src/client/components/CommandPalette";
 import { useStore } from "../../src/client/store";
 
 const mockSearch = (async (url: string) => {
-  if (url.includes("/api/search")) {
+  if (url.includes("/api/graph/search")) {
     return new Response(
-      JSON.stringify([
-        { path: "alpha.md", title: "Alpha", snippet: "" },
-        { path: "beta.md", title: "Beta", snippet: "" },
-        { path: "gamma.md", title: "Gamma", snippet: "" },
-      ]),
+      JSON.stringify({
+        hits: ["alpha", "beta", "gamma"].map((name) => ({
+          path: `${name}.md`,
+          title: name,
+          score: 1,
+          fts_rank: 1,
+          sem_rank: null,
+          hop_distance: null,
+        })),
+      }),
     );
   }
   return new Response(JSON.stringify([]));
 }) as any;
+
+function Where() {
+  const location = useLocation();
+  return <span data-testid="where">{location.pathname + location.search}</span>;
+}
 
 beforeEach(() => {
   globalThis.fetch = mockSearch;
@@ -106,5 +116,24 @@ describe("CommandPalette keyboard navigation", () => {
       expect(state.tabs.find((t) => t.path === "beta.md")).toBeDefined();
       expect(state.commandPaletteOpen).toBe(false);
     });
+  });
+
+  test("ArrowDown reaches See all results after the last note, and Enter opens the search", async () => {
+    render(
+      <MemoryRouter>
+        <CommandPalette />
+        <Where />
+      </MemoryRouter>,
+    );
+    const input = screen.getByPlaceholderText("Search notes...");
+    fireEvent.change(input, { target: { value: "greek" } });
+    const seeAll = await screen.findByTestId("result-see-all");
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(seeAll.hasAttribute("data-active")).toBe(true);
+    expect(screen.getByTestId("result-gamma.md").hasAttribute("data-active")).toBe(false);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByTestId("where").textContent).toBe("/search?q=greek");
+    expect(useStore.getState().commandPaletteOpen).toBe(false);
   });
 });

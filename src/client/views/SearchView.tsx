@@ -1,61 +1,242 @@
 // src/client/views/SearchView.tsx
 //
-// Full-text + semantic search over the vault. The row layout surfaces
-// title as primary, slug grey-secondary, breadcrumb path last (§6.1.1).
-// Active project/doc_type/thread chips are forwarded as query params to
-// `/api/graph/search` which post-filters hits by the denormalised columns
-// (plan Task 12).
+// Search over the vault by words and by meaning. The query lives in the URL
+// (`?q=`), so a search can be linked to, and `?tag=` narrows it to one tag.
+// Results are listed with the passage that matched; the current result is
+// shown in its context in a pane on the right.
 
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import { api } from "../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { Search } from "lucide-react";
+import { api, type SearchHit } from "../api";
 import { useStore } from "../store";
-import { deriveProjectDocType } from "../components/FolderTree.helpers";
+import { Markdown } from "../ui/Markdown";
+import { topicWords } from "../../server/fts-query";
+import "./SearchView.css";
 
-export interface SearchFilters {
-  project?: string | null;
-  doc_type?: string | null;
-  thread?: string | null;
+/** A listed note. Notes listed by tag alone have no passage and no ranks. */
+type Row = Pick<
+  SearchHit,
+  "path" | "title" | "fts_rank" | "sem_rank" | "passage" | "project" | "doc_type"
+>;
+
+// Lines of the note shown before and after the passage in the preview.
+const CONTEXT_LINES = 8;
+
+function slugOf(path: string): string {
+  return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
 }
 
-interface SearchResultRow {
-  path: string;
-  title: string;
-  slug: string;
-  project: string | null;
-  doc_type: string | null;
+function matchedBy(row: Row): string | null {
+  const how =
+    row.fts_rank !== null && row.sem_rank !== null
+      ? "Matched by words and by meaning."
+      : row.fts_rank !== null
+        ? "Matched by words."
+        : row.sem_rank !== null
+          ? "Matched by meaning."
+          : null;
+  const p = row.passage;
+  if (!how || !p || p.start_line === null || p.end_line === null) return how;
+  // The server counts lines from 0.
+  return `Lines ${p.start_line + 1} to ${p.end_line + 1}. ${how}`;
 }
 
-interface SearchViewProps {
-  defaultFilters?: SearchFilters;
+function textNodes(node: Node, out: Text[] = []): Text[] {
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) out.push(child as Text);
+    // A <mark> is there from an earlier run over the same nodes.
+    else if (child.nodeName !== "MARK") textNodes(child, out);
+  }
+  return out;
 }
 
-function slugFromPath(path: string): string {
-  const last = path.split("/").pop() ?? path;
-  return last.replace(/\.md$/i, "");
+/** Wraps every word under `root` that starts with one of `words` in a <mark>. */
+function markWords(root: HTMLElement, words: string[]): void {
+  if (words.length === 0) return;
+  const word = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${words.join("|")})[\\p{L}\\p{N}]*`,
+    "giu",
+  );
+  for (const text of textNodes(root)) {
+    const parts: (string | Node)[] = [];
+    let last = 0;
+    for (const match of text.data.matchAll(word)) {
+      const mark = document.createElement("mark");
+      mark.textContent = match[0];
+      parts.push(text.data.slice(last, match.index), mark);
+      last = match.index + match[0].length;
+    }
+    if (last > 0) text.replaceWith(...parts, text.data.slice(last));
+  }
 }
 
-function hitToRow(hit: { path: string; title: string }): SearchResultRow {
-  const { project, doc_type } = deriveProjectDocType(hit.path);
-  return {
-    path: hit.path,
-    title: hit.title,
-    slug: slugFromPath(hit.path),
-    project,
-    doc_type,
-  };
+/**
+ * A passage as Markdown with the query's words marked. The marks go on the
+ * rendered text, so they cannot change how the source is read as Markdown.
+ */
+function Passage({ source, words }: { source: string; words: string[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const marked = words.join(" ");
+  useLayoutEffect(() => {
+    if (ref.current) markWords(ref.current, words);
+  }, [source, marked]);
+  // The key makes React render an unmarked copy when the text or words change.
+  return (
+    <div ref={ref}>
+      <Markdown key={`${marked}\n${source}`} source={source} className="search-passage" />
+    </div>
+  );
 }
 
-export function SearchView({ defaultFilters }: SearchViewProps = {}) {
+/**
+ * The current result: where it is filed, its title and the passage in its
+ * context. Rendered with the note's path as key, so each note starts empty.
+ */
+function Preview({ row, onOpen }: { row: Row; onOpen: () => void }) {
+  // The note's text; null until it arrives, and still null if it cannot be read.
+  const [body, setBody] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.notes
+      .get(row.path)
+      .then((note) => {
+        if (!cancelled) setBody(note.content);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [row.path]);
+
+  const p = row.passage;
+  let before = "";
+  let hit = "";
+  let after = "";
+  let plain = "";
+  if (p && p.start_line !== null && p.end_line !== null) {
+    if (body === null) {
+      hit = p.text;
+    } else {
+      const lines = body.split("\n");
+      before = lines.slice(Math.max(0, p.start_line - CONTEXT_LINES), p.start_line).join("\n");
+      hit = lines.slice(p.start_line, p.end_line + 1).join("\n");
+      after = lines.slice(p.end_line + 1, p.end_line + 1 + CONTEXT_LINES).join("\n");
+    }
+  } else {
+    // No line numbers to place the passage by: show how the note starts.
+    plain = (body ?? p?.text ?? "").split("\n").slice(0, 2 * CONTEXT_LINES).join("\n");
+  }
+
+  return (
+    <aside aria-label="Preview" className="search-preview">
+      <div className="search-muted">
+        {row.project && row.doc_type
+          ? `${row.project} / ${row.doc_type} / ${slugOf(row.path)}`
+          : row.path}
+      </div>
+      <h2 className="search-preview-title">{row.title}</h2>
+      {before.trim() && <Markdown source={before} className="search-context" />}
+      {hit.trim() && (
+        <div className="search-hit" data-testid="search-hit">
+          <Markdown source={hit} />
+        </div>
+      )}
+      {after.trim() && <Markdown source={after} className="search-context" />}
+      {plain.trim() && <Markdown source={plain} />}
+      <Link to={`/note/${row.path}`} className="search-open" onClick={onOpen}>
+        Open note
+      </Link>
+    </aside>
+  );
+}
+
+export function SearchView() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const urlQuery = params.get("q") ?? "";
+  const q = urlQuery.trim();
   const tag = params.get("tag");
-  const [query, setQuery] = useState(params.get("q") ?? "");
-  const [filters, setFilters] = useState<SearchFilters>(defaultFilters ?? {});
-  const [results, setResults] = useState<SearchResultRow[]>([]);
+  // What is in the field. It reaches the URL, and so the search, after a pause.
+  const [query, setQuery] = useState(urlQuery);
+  const [project, setProject] = useState<string | null>(null);
+  const [docType, setDocType] = useState("");
+  // Hits of the last answered search; null before the first answer.
+  const [results, setResults] = useState<Row[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // Notes carrying the URL's tag; null while no tag is set or it is loading.
-  const [tagged, setTagged] = useState<SearchResultRow[] | null>(null);
+  const [tagged, setTagged] = useState<Row[] | null>(null);
+  const [current, setCurrent] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const notes = useStore((s) => s.notes);
+  const setNotes = useStore((s) => s.setNotes);
+  const openTab = useStore((s) => s.openTab);
   const vaultRevision = useStore((s) => s.vaultRevision);
+
+  // The filters are built from the store's notes. The sidebar fills them only
+  // on the Notes screen, so load them here when there are none.
+  useEffect(() => {
+    if (useStore.getState().notes.length > 0) return;
+    api.notes
+      .list()
+      .then(setNotes)
+      .catch(() => {});
+  }, [setNotes]);
+
+  const projects = useMemo(
+    () => [...new Set(notes.flatMap((n) => (n.project ? [n.project] : [])))].sort(),
+    [notes],
+  );
+  const docTypes = useMemo(
+    () => [...new Set(notes.flatMap((n) => (n.doc_type ? [n.doc_type] : [])))].sort(),
+    [notes],
+  );
+
+  // A link or "See all results" can change the URL while this screen is open.
+  useEffect(() => {
+    setQuery(urlQuery);
+  }, [urlQuery]);
+
+  useEffect(() => {
+    if (query === urlQuery) return;
+    const timer = setTimeout(() => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (query) next.set("q", query);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    if (!q) {
+      setResults(null);
+      setFailed(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .graphSearch(q, { project, doc_type: docType || null, passages: true })
+      .then((res) => {
+        if (cancelled) return;
+        setResults(res.hits);
+        setFailed(false);
+        setCurrent(0);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [q, project, docType, attempt]);
 
   useEffect(() => {
     if (!tag) {
@@ -65,8 +246,10 @@ export function SearchView({ defaultFilters }: SearchViewProps = {}) {
     let cancelled = false;
     api.notes
       .list({ tag })
-      .then((notes) => {
-        if (!cancelled) setTagged(notes.map(hitToRow));
+      .then((list) => {
+        if (cancelled) return;
+        setTagged(list.map((n) => ({ ...n, fts_rank: null, sem_rank: null })));
+        setCurrent(0);
       })
       .catch(() => {
         if (!cancelled) setTagged([]);
@@ -76,130 +259,185 @@ export function SearchView({ defaultFilters }: SearchViewProps = {}) {
     };
   }, [tag, vaultRevision]);
 
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) {
-      setResults([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const res = await api.graphSearch(q, {
-          project: filters.project ?? null,
-          doc_type: filters.doc_type ?? null,
-          thread: filters.thread ?? null,
-        });
-        if (cancelled) return;
-        setResults(res.hits.map(hitToRow));
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
-        console.warn("[search] failed:", err);
-        if (!cancelled) setResults([]);
-      }
-    }, 180);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, filters.project, filters.doc_type, filters.thread]);
-
-  const activeChips = useMemo(() => {
-    const out: Array<{ label: string; key: keyof SearchFilters; value: string }> = [];
-    if (filters.project) out.push({ label: `project: ${filters.project}`, key: "project", value: filters.project });
-    if (filters.doc_type) out.push({ label: `type: ${filters.doc_type}`, key: "doc_type", value: filters.doc_type });
-    if (filters.thread) out.push({ label: `thread: ${filters.thread}`, key: "thread", value: filters.thread });
-    return out;
-  }, [filters]);
-
-  const clearFilter = (key: keyof SearchFilters) => {
-    setFilters((prev) => ({ ...prev, [key]: null }));
-  };
-
-  const clearTag = () => {
-    const next = new URLSearchParams(params);
-    next.delete("tag");
-    setParams(next, { replace: true });
-  };
-
   // With a tag: the tagged notes, narrowed to the search hits once a query is
   // typed. Without one: the search hits.
   const shown = useMemo(() => {
-    if (!tag) return results;
+    if (!tag) return results ?? [];
     if (!tagged) return [];
-    if (!query.trim()) return tagged;
+    if (!q) {
+      return tagged.filter(
+        (r) => (!project || r.project === project) && (!docType || r.doc_type === docType),
+      );
+    }
     const taggedPaths = new Set(tagged.map((r) => r.path));
-    return results.filter((r) => taggedPaths.has(r.path));
-  }, [tag, tagged, results, query]);
+    return (results ?? []).filter((r) => taggedPaths.has(r.path));
+  }, [tag, tagged, results, q, project, docType]);
+
+  // False while the first answer for what is asked is still on its way.
+  const answered = tag ? tagged !== null && (!q || results !== null) : results !== null;
+
+  const words = useMemo(
+    () => [
+      ...new Set(
+        topicWords(q).flatMap((w) => w.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []),
+      ),
+    ],
+    [q],
+  );
+
+  const index = Math.max(0, Math.min(current, shown.length - 1));
+  const row = shown[index];
+
+  function open(r: Row) {
+    openTab(r.path, r.title);
+    navigate(`/note/${r.path}`);
+  }
+
+  function move(to: number) {
+    setCurrent(to);
+    listRef.current?.children[to]?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      move(Math.min(index + 1, shown.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      move(Math.max(index - 1, 0));
+    } else if (e.key === "Enter" && row) {
+      e.preventDefault();
+      open(row);
+    } else if (e.key === "Escape") {
+      setQuery("");
+    }
+  }
+
+  function clearTag() {
+    const next = new URLSearchParams(params);
+    next.delete("tag");
+    setParams(next, { replace: true });
+  }
 
   return (
-    <div data-testid="search-view" className="flex flex-col h-full p-4">
-      <input
-        role="searchbox"
-        type="search"
-        placeholder="Search notes..."
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        className="w-full px-3 py-2 mb-2 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)] outline-none"
-      />
+    <div data-testid="search-view" className="search-view">
+      <h1 className="sr-only">Search results</h1>
+      <label className="search-field">
+        <Search size={14} strokeWidth={2} aria-hidden="true" />
+        <input
+          role="searchbox"
+          type="search"
+          aria-label="Search notes"
+          placeholder="Search notes"
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {(q || tag) && answered && !failed && (
+          <span className="search-muted">
+            {shown.length === 1 ? "1 note" : `${shown.length} notes`}
+          </span>
+        )}
+      </label>
 
-      {(activeChips.length > 0 || tag) && (
-        <div className="flex flex-wrap gap-1 mb-3">
-          {tag && (
+      <div className="search-columns">
+        <div className="search-main">
+          <div role="group" aria-label="Narrow the search" className="search-filters">
             <button
               type="button"
-              onClick={clearTag}
-              className="text-[11px] px-2 py-0.5 rounded-full border bg-[var(--surface-hover)] text-[var(--text)] border-[var(--border)] hover:text-[var(--text-muted)]"
-              title="Remove tag filter"
+              className="search-pill"
+              aria-pressed={project === null}
+              onClick={() => setProject(null)}
             >
-              <span>tag: {tag}</span>
-              <span className="ml-1 opacity-60">×</span>
+              Everywhere
             </button>
-          )}
-          {activeChips.map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              onClick={() => clearFilter(c.key)}
-              className="text-[11px] px-2 py-0.5 rounded-full border bg-[var(--surface-hover)] text-[var(--text)] border-[var(--border)] hover:text-[var(--text-muted)]"
-              title={`Remove ${c.key} filter`}
+            {projects.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="search-pill"
+                aria-pressed={project === p}
+                onClick={() => setProject(p)}
+              >
+                {p}
+              </button>
+            ))}
+            <select
+              aria-label="Kind of note"
+              className="search-pill"
+              value={docType}
+              onChange={(e) => setDocType(e.target.value)}
             >
-              <span>{c.label}</span>
-              <span className="ml-1 opacity-60">×</span>
-            </button>
-          ))}
+              <option value="">Any kind</option>
+              {docTypes.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            {tag && (
+              <button
+                type="button"
+                className="search-pill"
+                onClick={clearTag}
+                title="Remove tag filter"
+              >
+                tag: {tag} ×
+              </button>
+            )}
+          </div>
+
+          {failed ? (
+            <div className="search-state" role="alert">
+              <span>The search failed.</span>
+              <button
+                type="button"
+                className="search-pill"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          ) : shown.length > 0 ? (
+            <>
+              <div className="search-results" ref={listRef}>
+                {shown.map((r, i) => {
+                  const meta = matchedBy(r);
+                  return (
+                    <Link
+                      key={r.path}
+                      to={`/note/${r.path}`}
+                      className="search-result"
+                      data-result-row=""
+                      aria-current={i === index ? "true" : undefined}
+                      onClick={() => openTab(r.path, r.title)}
+                      onMouseEnter={() => setCurrent(i)}
+                    >
+                      <div className="search-result-head">
+                        <span className="search-result-title">{r.title}</span>
+                        <span className="search-muted">
+                          {r.project && r.doc_type ? `${r.project} / ${r.doc_type}` : r.path}
+                        </span>
+                      </div>
+                      {r.passage?.text.trim() && <Passage source={r.passage.text} words={words} />}
+                      {meta && <div className="search-meta">{meta}</div>}
+                    </Link>
+                  );
+                })}
+              </div>
+              <p className="search-hint">Arrow keys move, Enter opens, Esc closes.</p>
+            </>
+          ) : !q && !tag ? (
+            <p className="search-state">Type to search your notes.</p>
+          ) : answered ? (
+            <p className="search-state">Nothing matched. Try other words.</p>
+          ) : null}
         </div>
-      )}
 
-      <div className="flex-1 overflow-y-auto">
-        {shown.map((r) => (
-          <button
-            key={r.path}
-            data-result-row=""
-            onClick={() => {
-              useStore.getState().openTab(r.path, r.title);
-              navigate(`/note/${r.path}`);
-            }}
-            className="block w-full text-left p-3 mb-1 rounded hover:bg-[var(--surface-hover)]"
-          >
-            <div className="text-sm text-[var(--text)]">{r.title}</div>
-            <div
-              data-slug=""
-              className="text-xs text-[var(--text-muted)] mt-0.5"
-            >
-              {r.slug}
-            </div>
-            <div
-              data-path=""
-              className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate"
-            >
-              {r.project && r.doc_type
-                ? `${r.project} / ${r.doc_type} / ${r.slug}`
-                : r.path}
-              <span className="opacity-40"> — {r.path}</span>
-            </div>
-          </button>
-        ))}
+        {row && !failed && (
+          <Preview key={row.path} row={row} onOpen={() => openTab(row.path, row.title)} />
+        )}
       </div>
     </div>
   );

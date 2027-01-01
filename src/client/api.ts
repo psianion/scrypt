@@ -1,5 +1,5 @@
 // src/client/api.ts
-import type { Note, NoteMeta, NoteIncomingEdge, SearchResult, Task, LocalGraphNode, LocalGraphEdge, WsMessage } from "../shared/types";
+import type { Note, NoteMeta, NoteIncomingEdge, Task, LocalGraphNode, LocalGraphEdge, WsMessage } from "../shared/types";
 import { useEmbeddingProgress } from "./stores/embeddingProgress";
 import type { GraphResponse } from "../shared/graph-types";
 import type { UniverseResponse } from "../shared/universe-types";
@@ -32,6 +32,37 @@ export interface JournalDay {
   entries: JournalEntryDTO[];
   tasks_due: Task[];
   related: RelatedNoteDTO[];
+}
+
+// One result of `/api/graph/search`. The last three fields come only when the
+// search asks for passages.
+export interface SearchHit {
+  path: string;
+  title: string;
+  score: number;
+  fts_rank: number | null;
+  sem_rank: number | null;
+  hop_distance: number | null;
+  /** Lines count from 0 in the note body; null when the passage is the whole note. */
+  passage?: { text: string; start_line: number | null; end_line: number | null };
+  project?: string | null;
+  doc_type?: string | null;
+}
+
+// Mirrors the server `settingsRoutes` status shape.
+export interface SettingsStatus {
+  vault: { path: string; notes: number };
+  embeddings: {
+    model: string;
+    external: boolean;
+    address: string | null;
+    notes: number;
+    embedded: number;
+    waiting: number;
+  };
+  backup: { dir: string; last: string | null };
+  sync: { hub: string | null };
+  mcp: { path: string; tools: number };
 }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
@@ -67,7 +98,6 @@ export const api = {
       json<{ deleted: string }>(`/api/notes/${path}`, { method: "DELETE" }),
   },
 
-  search: (q: string) => json<SearchResult[]>(`/api/search?q=${encodeURIComponent(q)}`),
   searchTags: (q: string) => json<{ tag: string; count: number }[]>(`/api/search/tags?q=${encodeURIComponent(q)}`),
   searchGraph: (q: string) =>
     json<{ paths: string[] }>(`/api/search/graph?q=${encodeURIComponent(q)}`),
@@ -79,6 +109,7 @@ export const api = {
       project?: string | null;
       doc_type?: string | null;
       thread?: string | null;
+      passages?: boolean;
     },
   ) => {
     const qs = new URLSearchParams({ q });
@@ -87,16 +118,8 @@ export const api = {
     if (opts?.project) qs.set("project", opts.project);
     if (opts?.doc_type) qs.set("doc_type", opts.doc_type);
     if (opts?.thread) qs.set("thread", opts.thread);
-    return json<{
-      hits: Array<{
-        path: string;
-        title: string;
-        score: number;
-        fts_rank: number | null;
-        sem_rank: number | null;
-        hop_distance: number | null;
-      }>;
-    }>(`/api/graph/search?${qs.toString()}`);
+    if (opts?.passages) qs.set("passages", "1");
+    return json<{ hits: SearchHit[] }>(`/api/graph/search?${qs.toString()}`);
   },
 
   graph: {
@@ -181,6 +204,28 @@ export const api = {
     diff: (path: string) => json<{ path: string; regions: DiffRegion[] }>(`/api/sync/diff?path=${encodeURIComponent(path)}`),
     sync: () => json<SyncResult>("/api/sync/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
     resolve: (path: string, content: string) => json<{ ok: boolean }>("/api/sync/resolve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, content }) }),
+  },
+
+  settings: {
+    status: () => json<SettingsStatus>("/api/settings/status"),
+    embedTest: () =>
+      json<{ ok: true; dims: number } | { ok: false; error: string }>(
+        "/api/settings/embed-test",
+        { method: "POST" },
+      ),
+    embedMissing: () =>
+      json<{ started: boolean }>("/api/settings/embed-missing", { method: "POST" }),
+    // Reads the body of a failed answer too: it says why the backup was refused.
+    backup: async () => {
+      const res = await fetch(`${BASE}/api/backup`, { method: "POST" });
+      const body = (await res.json().catch(() => null)) as
+        | { dir?: string; files?: number; error?: string }
+        | null;
+      if (!res.ok || !body?.dir) {
+        throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+      }
+      return { dir: body.dir, files: body.files ?? 0 };
+    },
   },
 };
 

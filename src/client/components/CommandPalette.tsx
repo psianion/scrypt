@@ -36,6 +36,12 @@ function notePathFromLocation(pathname: string): string | null {
   }
 }
 
+/** The first line of a passage that has text, without its heading, list or quote marker. */
+function firstLine(text: string): string {
+  const line = text.split("\n").find((l) => l.trim() !== "") ?? "";
+  return line.trim().replace(/^(?:#{1,6}|[-*+>]|\d+\.)\s+/, "");
+}
+
 /**
  * CommandPalette — Wave 1 rewrite.
  *
@@ -61,6 +67,7 @@ export function CommandPalette({
   const [selected, setSelected] = useState(0);
   const [moveOpen, setMoveOpen] = useState(false);
   const notes = useStore((s) => s.notes);
+  const setNotes = useStore((s) => s.setNotes);
   const activeTab = useStore((s) => s.activeTab);
   const togglePalette = useStore((s) => s.toggleCommandPalette);
   const openTab = useStore((s) => s.openTab);
@@ -76,20 +83,50 @@ export function CommandPalette({
     inputRef.current?.focus();
   }, []);
 
+  // The list shown before typing comes from the store's notes. The sidebar
+  // fills them only on the Notes screen, so load them here when there are none.
   useEffect(() => {
-    if (!query) {
+    if (useStore.getState().notes.length > 0) return;
+    api.notes
+      .list()
+      .then(setNotes)
+      .catch(() => {});
+  }, [setNotes]);
+
+  const typed = query.trim();
+
+  useEffect(() => {
+    if (!typed) {
       setResults(
         notes.slice(0, 10).map((n) => ({ path: n.path, title: n.title, snippet: "" })),
       );
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
-      const r = await api.search(query);
-      setResults(r);
+      const hits = await api
+        .graphSearch(typed, { passages: true, limit: 10 })
+        .then((r) => r.hits)
+        .catch(() => []);
+      // A slower answer to an earlier query must not replace a newer one.
+      if (cancelled) return;
+      setResults(
+        hits.map((h) => ({
+          path: h.path,
+          title: h.title,
+          snippet: firstLine(h.passage?.text ?? ""),
+        })),
+      );
       setSelected(0);
     }, 150);
-    return () => clearTimeout(timer);
-  }, [query, notes]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [typed, notes]);
+
+  // "See all results" is one more row after the notes, at index results.length.
+  const seeAll = typed !== "" && results.length > 0;
 
   function selectResult(result: SearchResult) {
     openTab(result.path, result.title);
@@ -97,17 +134,26 @@ export function CommandPalette({
     togglePalette();
   }
 
+  function seeAllResults() {
+    navigate(`/search?q=${encodeURIComponent(typed)}`);
+    togglePalette();
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
     // Escape is handled by Modal's dismissOnEscape — no need to duplicate.
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelected((s) => Math.min(s + 1, Math.max(results.length - 1, 0)));
+      const last = seeAll ? results.length : results.length - 1;
+      setSelected((s) => Math.min(s + 1, Math.max(last, 0)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelected((s) => Math.max(s - 1, 0));
     } else if (e.key === "Enter" && results[selected]) {
       e.preventDefault();
       selectResult(results[selected]);
+    } else if (e.key === "Enter" && seeAll && selected === results.length) {
+      e.preventDefault();
+      seeAllResults();
     }
   }
 
@@ -213,6 +259,20 @@ export function CommandPalette({
                   </div>
                 );
               })}
+              {seeAll ? (
+                <div
+                  className="command-palette-item"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={selected === results.length}
+                  data-active={selected === results.length ? "" : undefined}
+                  data-testid="result-see-all"
+                  onClick={seeAllResults}
+                  onMouseEnter={() => setSelected(results.length)}
+                >
+                  <span className="command-palette-item-title">See all results</span>
+                </div>
+              ) : null}
             </>
           ) : query ? (
             <div className="command-palette-empty" data-testid="result-empty">
