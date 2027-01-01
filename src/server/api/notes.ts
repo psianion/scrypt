@@ -6,7 +6,8 @@ import type { FileManager } from "../file-manager";
 import type { Indexer } from "../indexer";
 import { parseTier, type NoteIncomingEdge, type NoteMeta } from "../../shared/types";
 import { moveNoteHandler } from "./notes-move";
-import { slugify } from "../slugger";
+import { clipSlug, slugify } from "../slugger";
+import { parseVaultPath } from "../path/vault-path";
 import { isDocType } from "../vocab/doc-types";
 
 interface NoteRow {
@@ -142,7 +143,7 @@ export function notesRoutes(
       const dir = `projects/${project}/${doc_type}`;
       // 36 characters leaves room for a "-2" style suffix inside the
       // 40-character slug limit of the projects/ layout.
-      const base = slugify(title).slice(0, 36).replace(/-+$/, "");
+      const base = clipSlug(slugify(title), 36);
       let slug = base;
       for (let n = 2; (await fm.readRaw(`${dir}/${slug}.md`)) !== null; n++) {
         slug = `${base}-${n}`;
@@ -161,8 +162,16 @@ export function notesRoutes(
 
     const frontmatter: Record<string, unknown> = {
       title: body.path.split("/").pop()?.replace(".md", "") || "Untitled",
+      ...body.frontmatter,
     };
+    if (body.title?.trim()) frontmatter.title = body.title.trim();
     if (body.tags) frontmatter.tags = body.tags;
+    // In the projects/ layout the path says where the note is.
+    const placed = parseVaultPath(body.path);
+    if (placed) {
+      frontmatter.project = placed.project;
+      frontmatter.doc_type = placed.docType;
+    }
 
     await fm.writeNote(body.path, body.content, frontmatter);
     await indexer.reindexNote(body.path, { embedInBackground: true });
@@ -200,7 +209,12 @@ export function notesRoutes(
         db,
         vaultDir,
         oldPath: params.path,
-        reindex: (path) => indexer.reindexNote(path, { embedInBackground: true }),
+        reindex: async (path) => {
+          // An index run that read the note before the move may still write a
+          // row for the old path; this waits for it and clears it.
+          await indexer.removeNote(params.path);
+          await indexer.reindexNote(path, { embedInBackground: true });
+        },
       });
     });
   }

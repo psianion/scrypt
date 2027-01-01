@@ -46,6 +46,26 @@ test("recoverPendingEmbeds: enqueues every .md in the vault", async () => {
   expect(summary.total).toBe(3);
 });
 
+test("recoverPendingEmbeds: keeps the notes still to come in `pending`", async () => {
+  const vault = tmpVault({ "a.md": "# a", "b.md": "# b", "c.md": "---\ntitle: [\n---\n" });
+  const pending = new Set<string>();
+  const seen: string[][] = [];
+  await recoverPendingEmbeds({
+    vaultDir: vault,
+    client: {
+      async embedNote(parsed) {
+        seen.push([...pending].sort());
+        if (parsed.notePath === "b.md") throw new Error("down");
+        return { chunks_total: 0, chunks_embedded: 0, embed_ms: 0 };
+      },
+    },
+    log: () => {},
+    pending,
+  });
+  expect(seen).toEqual([["a.md", "b.md", "c.md"], ["b.md", "c.md"]]);
+  expect(pending.size).toBe(0);
+});
+
 test("recoverPendingEmbeds: sequential — never more than 1 call in flight at a time", async () => {
   // Regression for the bulk-load bug: recovery used to fire-and-forget
   // every note at once, which blew past EmbedClient's per-request 60 s

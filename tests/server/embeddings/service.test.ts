@@ -86,6 +86,30 @@ describe("EmbeddingService", () => {
     expect(repo.listByNote("a.md", engine.model).map((r) => r.chunk_text)).toEqual(["alpha body"]);
   });
 
+  test("an older version that is slower does not replace a newer one", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const embed = engine.embedBatch.bind(engine);
+    engine.embedBatch = async (texts) => {
+      if (texts.some((t) => t.includes("alpha body"))) await gate;
+      return embed(texts);
+    };
+    const old = service.embedNote(parseStructural("a.md", SAMPLE), "c1");
+    const now = service.embedNote(parseStructural("a.md", "---\ntitle: Test\n---\n\n## Gamma\n\ngamma body\n"), "c2");
+    await Promise.race([now, Bun.sleep(50)]);
+    release();
+    await Promise.all([old, now]);
+    expect(repo.listByNote("a.md", engine.model).map((r) => r.chunk_text)).toEqual(["gamma body"]);
+  });
+
+  test("a new title is embedded even while the same body is in progress", async () => {
+    await Promise.all([
+      service.embedNote(parseStructural("a.md", SAMPLE), "c1"),
+      service.embedNote(parseStructural("a.md", SAMPLE.replace("title: Test", "title: Renamed")), "c2"),
+    ]);
+    expect(engine.embedCalls.flat().filter((t) => t.startsWith("Renamed"))).toHaveLength(2);
+  });
+
   test("does not embed generated files and clears what was stored for them", async () => {
     for (const path of ["projects/p/_index.md", "SCHEMA.md"]) {
       repo.upsert({

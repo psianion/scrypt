@@ -16,6 +16,13 @@ export function slugify(input: string): string {
   return cut.replace(/-+$/, "");
 }
 
+/** Shortens a slug to `max` characters between words, or inside a word longer than that. */
+export function clipSlug(slug: string, max: number): string {
+  if (slug.length <= max) return slug;
+  const cut = slug.lastIndexOf("-", max);
+  return slug.slice(0, cut > 0 ? cut : max);
+}
+
 export function uniqueSlug(
   base: string,
   isTaken: (candidate: string) => boolean,

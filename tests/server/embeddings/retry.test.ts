@@ -40,6 +40,7 @@ test("tries a failed note again until it goes through", async () => {
   queue.add("a.md");
   queue.add("a.md"); // the same note waits once
   expect(queue.size).toBe(1);
+  expect([...queue.paths]).toEqual(["a.md"]);
 
   await settled(() => queue!.size === 0);
   expect(queue.size).toBe(0);

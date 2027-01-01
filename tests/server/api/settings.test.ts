@@ -31,14 +31,6 @@ function seedNote(db: Database, path: string): void {
   db.query(`INSERT INTO notes (path, title, content_hash) VALUES (?, ?, 'h')`).run(path, path);
 }
 
-function seedChunk(db: Database, path: string, model: string): void {
-  db.query(
-    `INSERT INTO note_chunk_embeddings
-       (note_path, chunk_id, chunk_text, start_line, end_line, model, dims, vector, content_hash, created_at)
-     VALUES (?, ?, 'text', 0, 1, ?, 2, ?, 'h', 0)`,
-  ).run(path, `${path}:${model}`, model, new Uint8Array(8));
-}
-
 describe("settings routes", () => {
   let db: Database;
   let vault: string;
@@ -56,7 +48,7 @@ describe("settings routes", () => {
       db,
       vaultPath: vault,
       engine,
-      embedRetry: { size: 0 },
+      coverage: { count: async () => ({ notes: 0, embedded: 0, waiting: 0 }) },
       tools: 21,
       embedMissing: () => true,
       env: {},
@@ -88,14 +80,8 @@ describe("settings routes", () => {
     }
   });
 
-  test("status counts notes and embedded notes without generated files", async () => {
-    for (const path of ["a.md", "b.md", "c.md", "SCHEMA.md", "projects/garden/_index.md"]) {
-      seedNote(db, path);
-    }
-    seedChunk(db, "a.md", MODEL);
-    seedChunk(db, "b.md", "another-model");
-    seedChunk(db, "projects/garden/_index.md", MODEL);
-    mount({ embedRetry: { size: 2 } });
+  test("status reports the vault, the embedding counts and the setup", async () => {
+    mount({ coverage: { count: async () => ({ notes: 3, embedded: 1, waiting: 2 }) } });
 
     const body = await (await call("GET", "/api/settings/status")).json();
     expect(body).toEqual({

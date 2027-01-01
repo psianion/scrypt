@@ -32,6 +32,10 @@ export class EmbedRetryQueue {
     return this.pending.size;
   }
 
+  get paths(): Iterable<string> {
+    return this.pending;
+  }
+
   add(path: string): void {
     if (this.stopped) return;
     this.pending.add(path);

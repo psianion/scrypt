@@ -130,6 +130,41 @@ describe("POST /api/notes", () => {
     expect(check.status).toBe(200);
   });
 
+  test("keeps the title and frontmatter sent with a path", async () => {
+    const create = async (body: unknown) => {
+      const res = await fetch(`${env.baseUrl}/api/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(201);
+      const { path } = await res.json();
+      return (await fetch(`${env.baseUrl}/api/notes/${path}`)).json();
+    };
+    const note = await create({
+      path: "projects/garden/plan/beds.md",
+      title: "Raised beds",
+      content: "x",
+      tags: ["wood"],
+      frontmatter: { title: "Not this", thread: "spring", project: "kitchen", doc_type: "spec" },
+    });
+    expect(note.title).toBe("Raised beds");
+    expect(note.frontmatter.thread).toBe("spring");
+    expect(note.tags).toEqual(["wood"]);
+    // The path says where the note is.
+    expect(note.project).toBe("garden");
+    expect(note.doc_type).toBe("plan");
+
+    // Outside the projects layout the frontmatter is all there is.
+    const loose = await create({
+      path: "notes/loose.md",
+      content: "x",
+      frontmatter: { title: "Loose one", project: "kitchen" },
+    });
+    expect(loose.title).toBe("Loose one");
+    expect(loose.project).toBe("kitchen");
+  });
+
   test("returns 409 if path already exists", async () => {
     await env.writeNote("notes/exists.md", "---\ntitle: Exists\n---\nHere.");
     const res = await fetch(`${env.baseUrl}/api/notes`, {
@@ -187,6 +222,20 @@ describe("POST /api/notes without a path", () => {
     expect(slug.length).toBeLessThanOrEqual(36);
     expect(slug.startsWith("watering-tomatoes-in-the-greenhouse")).toBe(true);
     expect(slug.endsWith("-")).toBe(false);
+  });
+
+  test("cuts a long title between words", async () => {
+    const slugFor = async (title: string) =>
+      (await (await post({ title, content: "x" })).json()).path.split("/").pop().replace(".md", "");
+    expect(await slugFor("Table fix pass: root causes of the broken rows")).toBe(
+      "table-fix-pass-root-causes-of-the",
+    );
+    // The 36th character ends a word, so the word stays.
+    expect(await slugFor("Watering tomatoes in the greenhouses in summer")).toBe(
+      "watering-tomatoes-in-the-greenhouses",
+    );
+    expect(await slugFor("x".repeat(50))).toBe("x".repeat(36));
+    expect(await slugFor("x".repeat(50))).toBe(`${"x".repeat(36)}-2`);
   });
 
   test("a second note with the same title gets its own file", async () => {

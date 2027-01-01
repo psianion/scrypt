@@ -49,7 +49,8 @@ interface EmbeddingServiceOptions {
 }
 
 export class EmbeddingService {
-  private inflight = new Map<string, Promise<EmbedResult>>();
+  /** The last run asked for, per note path, while it is unfinished. */
+  private inflight = new Map<string, { key: string; promise: Promise<EmbedResult> }>();
 
   constructor(private opts: EmbeddingServiceOptions) {}
 
@@ -57,17 +58,22 @@ export class EmbeddingService {
     parsed: ParsedStructural,
     correlationId: string,
   ): Promise<EmbedResult> {
-    // Coalesce concurrent embeds for the same (path, content_hash) so
+    // Coalesce concurrent embeds for the same (path, title, content_hash) so
     // that MCP create_note + the fs watcher's follow-up reindexNote
     // share a single pipeline run instead of racing and double-firing
     // every UI overlay event.
-    const key = `${parsed.notePath}\u0000${parsed.contentHash}`;
-    const existing = this.inflight.get(key);
-    if (existing) return existing;
-    const promise = this.embedNoteImpl(parsed, correlationId).finally(() => {
-      this.inflight.delete(key);
+    const key = `${parsed.title}\u0000${parsed.contentHash}`;
+    const last = this.inflight.get(parsed.notePath);
+    if (last?.key === key) return last.promise;
+    // Another version of the note waits for the one before it: a slow older
+    // run finishing last would put its chunks in place of the newer ones.
+    const run = () => this.embedNoteImpl(parsed, correlationId);
+    const promise = (last ? last.promise.then(run, run) : run()).finally(() => {
+      if (this.inflight.get(parsed.notePath)?.promise === promise) {
+        this.inflight.delete(parsed.notePath);
+      }
     });
-    this.inflight.set(key, promise);
+    this.inflight.set(parsed.notePath, { key, promise });
     return promise;
   }
 
