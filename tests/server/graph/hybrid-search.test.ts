@@ -312,6 +312,25 @@ describe("hybridSearch ranking and filters", () => {
     });
     expect(hits.map((h) => h.path)).toEqual(["near.md"]);
   });
+
+  test("a note with a few of the words ranks below one that is close in meaning", async () => {
+    seedNote(db, "words.md", "Words", "pump pressure");
+    seedNote(db, "meaning.md", "Meaning", "body");
+    seedEmbedding(repo, "words.md", unitVec([0, 1, 0]), "stub");
+    seedEmbedding(repo, "meaning.md", unitVec([1, 0.1, 0]), "stub");
+    const query = "which pump runs quietest"; // no note has every word
+    const hits = await hybridSearch(db, { query, engine: makeEngine({ [query]: unitVec([1, 0, 0]) }), embeddings: repo });
+    expect(hits.map((h) => [h.path, h.weak])).toEqual([["meaning.md", undefined], ["words.md", true]]);
+    expect(hits[1]!.score).toBeCloseTo(0.5 / 61, 10);
+  });
+
+  test("a note is not weak when it has every word, or when meaning could not be compared", async () => {
+    seedNote(db, "words.md", "Words", "pump pressure");
+    seedEmbedding(repo, "words.md", unitVec([0, 1, 0]), "stub");
+    const engine = makeEngine({ "pump pressure": unitVec([1, 0, 0]) });
+    expect((await hybridSearch(db, { query: "pump pressure", engine, embeddings: repo }))[0]!.weak).toBeUndefined();
+    expect((await hybridSearch(db, { query: "pump noise level" }))[0]!.weak).toBeUndefined();
+  });
 });
 
 describe("hybridSearch and generated files", () => {

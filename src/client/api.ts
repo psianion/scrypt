@@ -43,6 +43,8 @@ export interface SearchHit {
   fts_rank: number | null;
   sem_rank: number | null;
   hop_distance: number | null;
+  /** Set when the note only shares some words with the query. */
+  weak?: true;
   /** Lines count from 0 in the note body; null when the passage is the whole note. */
   passage?: { text: string; start_line: number | null; end_line: number | null };
   project?: string | null;

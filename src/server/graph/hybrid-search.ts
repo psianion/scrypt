@@ -12,10 +12,13 @@ import type { GraphSnapshot } from "./snapshot";
 import { buildGraphSnapshot } from "./snapshot";
 import { ftsMatch, NOTES_FTS_RANK, topicWords } from "../fts-query";
 import { filteredPaths, noteFilterSql, type NoteFilter } from "../note-filter";
-import { semanticFloor } from "../embeddings/relevance";
+import { queryFloor } from "../embeddings/relevance";
 
 export const RRF_K = 60;
 export const PROXIMITY_MAX_HOPS = 3;
+// What a keyword rank counts for when no note has every word of the query and
+// the ranking is by any of them: half a full match.
+const LOOSE_KEYWORD_WEIGHT = 0.5;
 
 /** The part of a note that best answers the query. Lines count from 0 in the note body. */
 export interface HybridPassage {
@@ -31,6 +34,8 @@ export interface HybridHit {
   fts_rank: number | null;
   sem_rank: number | null;
   hop_distance: number | null;
+  /** Set when the note only shares some words with the query and is not close to it in meaning. */
+  weak?: true;
   /** Only with `passages: true`. */
   passage?: HybridPassage;
 }
@@ -57,8 +62,9 @@ function ftsRanks(
   db: Database,
   query: string,
   filter: NoteFilter | undefined,
-): Map<string, { rank: number; title: string }> {
+): { ranks: Map<string, { rank: number; title: string }>; loose: boolean } {
   const out = new Map<string, { rank: number; title: string }>();
+  let loose = false;
   let rows: FtsRow[];
   try {
     const where = noteFilterSql(filter, "n");
@@ -71,16 +77,16 @@ function ftsRanks(
          ORDER BY ${NOTES_FTS_RANK} ASC
          LIMIT 50`,
     );
-    rows = ftsMatch(query, (match) => stmt.all(match, ...where.params));
+    rows = ftsMatch(query, (match) => stmt.all(match, ...where.params), () => { loose = true; });
   } catch {
-    return out;
+    return { ranks: out, loose };
   }
   rows.forEach((r, i) => {
     if (!out.has(r.path)) {
       out.set(r.path, { rank: i + 1, title: r.title ?? r.path });
     }
   });
-  return out;
+  return { ranks: out, loose };
 }
 
 // How much holding every topic word of the query is worth, in cosine units,
@@ -103,25 +109,26 @@ interface SemanticRank {
   passage: HybridPassage;
 }
 
+/** Null when the query could not be compared with any note: no model answer, or no vectors. */
 async function semanticRanks(
   query: string,
   engine: EngineLike,
   embeddings: ChunkEmbeddingsRepo,
   allowed: Set<string> | null,
-): Promise<Map<string, SemanticRank>> {
+): Promise<Map<string, SemanticRank> | null> {
   const out = new Map<string, SemanticRank>();
   let vectors: Float32Array[];
   try {
     vectors = await engine.embedBatch([query], "query");
   } catch {
-    return out;
+    return null;
   }
-  if (!vectors[0]) return out;
+  if (!vectors[0]) return null;
   const all = embeddings.scanAll(engine.model);
   const rows = allowed ? all.filter((r) => allowed.has(r.note_path)) : all;
-  if (rows.length === 0) return out;
+  if (rows.length === 0) return null;
   // Without a floor every query "matches" its 50 nearest notes, however far.
-  const hits = searchChunks(vectors[0], rows, { limit: 250, minScore: semanticFloor(0.3) });
+  const hits = searchChunks(vectors[0], rows, { limit: 250, minScore: queryFloor(engine.model) });
   const grouped = groupByNote(hits, 50);
   // The passage shown for a note is not always its closest chunk: a short
   // summary often scores a little higher than the section that holds the
@@ -227,11 +234,12 @@ export async function hybridSearch(
 
   // Generated indexes and SCHEMA.md describe the vault; they are not hits.
   const filter: NoteFilter = { ...opts.filter, skipGenerated: true };
-  const fts = ftsRanks(db, q, filter);
-  const sem =
+  const { ranks: fts, loose } = ftsRanks(db, q, filter);
+  const compared =
     opts.engine && opts.embeddings
       ? await semanticRanks(q, opts.engine, opts.embeddings, filteredPaths(db, filter))
-      : new Map<string, SemanticRank>();
+      : null;
+  const sem = compared ?? new Map<string, SemanticRank>();
 
   const allPaths = new Set<string>([...fts.keys(), ...sem.keys()]);
   if (allPaths.size === 0) return [];
@@ -258,7 +266,7 @@ export async function hybridSearch(
   for (const path of allPaths) {
     const ftsRank = fts.get(path)?.rank ?? null;
     const semRank = sem.get(path)?.rank ?? null;
-    const ftsContrib = ftsRank !== null ? 1 / (RRF_K + ftsRank) : 0;
+    const ftsContrib = ftsRank !== null ? (loose ? LOOSE_KEYWORD_WEIGHT : 1) / (RRF_K + ftsRank) : 0;
     const semContrib = semRank !== null ? 1 / (RRF_K + semRank) : 0;
     let score = ftsContrib + semContrib;
     let hop: number | null = null;
@@ -276,6 +284,7 @@ export async function hybridSearch(
       fts_rank: ftsRank,
       sem_rank: semRank,
       hop_distance: hop,
+      ...(compared && loose && semRank === null ? { weak: true as const } : {}),
     });
   }
 

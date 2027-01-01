@@ -275,6 +275,19 @@ describe("SearchView", () => {
     expect(screen.getByText("0 notes")).toBeDefined();
   });
 
+  test("says so when every result only shares some of the words", async () => {
+    const text = "Nothing matches closely. These notes only share some of the words.";
+    installFetch({ search: [{ ...BEDS, weak: true }] });
+    renderSearch("/search?q=zebra");
+    await rows(1);
+    expect(screen.getByText(text)).toBeDefined();
+    cleanup();
+    installFetch({ search: [BEDS, { ...BEDS, path: "other.md", weak: true }] });
+    renderSearch("/search?q=zebra");
+    await rows(2);
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
   test("a failed search says so and can be tried again", async () => {
     let fail = true;
     installFetch({

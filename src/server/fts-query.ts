@@ -60,8 +60,9 @@ function anyTopicWord(query: string): string {
  * When no note has every word of a plain multi-word query, runs it once more
  * asking for any of its topic words; bm25 then puts the notes with the most
  * of them first. A query written with operators is never loosened.
+ * `onLoosened` is called when the rows come from that last run.
  */
-export function ftsMatch<T>(query: string, run: (match: string) => T[]): T[] {
+export function ftsMatch<T>(query: string, run: (match: string) => T[], onLoosened?: () => void): T[] {
   let rows: T[];
   try {
     rows = run(query);
@@ -71,5 +72,7 @@ export function ftsMatch<T>(query: string, run: (match: string) => T[]): T[] {
   }
   if (rows.length > 0 || FTS_OPERATORS.test(query)) return rows;
   const anyWord = anyTopicWord(query);
-  return anyWord ? run(anyWord) : rows;
+  if (!anyWord) return rows;
+  onLoosened?.();
+  return run(anyWord);
 }

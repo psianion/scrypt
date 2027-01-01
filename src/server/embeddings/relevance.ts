@@ -11,3 +11,11 @@ export function semanticFloor(
   const value = raw ? Number(raw) : NaN;
   return Number.isFinite(value) ? value : fallback;
 }
+
+/**
+ * The default floor for a typed query. With qwen3-embedding, clearly unrelated
+ * notes score up to about 0.45 and the note with the answer 0.5 or more.
+ */
+export function queryFloor(model: string, env: Record<string, string | undefined> = process.env): number {
+  return semanticFloor(/qwen3-embedding/i.test(model) ? 0.48 : 0.3, env);
+}
