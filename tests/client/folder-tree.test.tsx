@@ -75,6 +75,19 @@ describe("buildProjectTree", () => {
     expect(groups.map((g) => g.project)).toEqual(["dbtmg"]);
   });
 
+  test("leaves out generated files (SCHEMA.md and every _index.md)", () => {
+    const notes: FolderTreeNote[] = [
+      { path: "SCHEMA.md", title: "Schema", project: "dbtmg", doc_type: "other" },
+      { path: "projects/dbtmg/_index.md", title: "dbtmg", project: "dbtmg", doc_type: "other" },
+      { path: "projects/dbtmg/plan/_index.md", title: "Plans" },
+      { path: "projects/dbtmg/plan/a.md", title: "A", project: "dbtmg", doc_type: "plan" },
+    ];
+    const groups = buildProjectTree(notes);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.total).toBe(1);
+    expect([...groups[0]!.docTypes.keys()]).toEqual(["plan"]);
+  });
+
   test("thread filter keeps only matching (project, thread) notes", () => {
     const notes: FolderTreeNote[] = [
       { path: "projects/dbtmg/plan/a.md", title: "A", project: "dbtmg", doc_type: "plan", thread: "news-images" },

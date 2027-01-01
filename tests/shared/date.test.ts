@@ -5,6 +5,8 @@ import {
   nowIso,
   formatTime,
   formatEntryDateTime,
+  formatLocalTime,
+  formatLocalEntryDateTime,
 } from "../../src/shared/date";
 
 test("isValidDayKey accepts YYYY-MM-DD only", () => {
@@ -20,6 +22,18 @@ test("formatTime renders 12h UTC time from an ISO", () => {
 
 test("formatEntryDateTime renders day + 12h time in UTC", () => {
   expect(formatEntryDateTime("2026-05-12T15:00:00.000Z")).toBe("2026-05-12 · 3:00 PM");
+});
+
+test("formatLocalTime and formatLocalEntryDateTime render in the viewer's time zone", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Asia/Kolkata";
+  try {
+    expect(formatLocalTime("2026-06-09T14:48:00.000Z")).toBe("8:18 PM");
+    expect(formatLocalEntryDateTime("2026-06-09T20:00:00.000Z")).toBe("2026-06-10 · 1:30 AM");
+  } finally {
+    // Unset, the tests run in UTC; only naming a zone puts the clock back.
+    process.env.TZ = zone ?? "UTC";
+  }
 });
 
 test("nowIso returns a Z-suffixed UTC ISO", () => {

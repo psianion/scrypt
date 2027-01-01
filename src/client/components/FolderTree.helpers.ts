@@ -8,6 +8,7 @@
 // `project` / `doc_type` come from the server-side denormalised columns on
 // every note row. When absent (legacy notes, or an ad-hoc caller), we derive
 // them from the path — the ingest-v3 layout is `projects/<p>/<dt>/<slug>.md`.
+import { isGeneratedNotePath } from "../../server/note-filter";
 
 export interface FolderTreeNote {
   path: string;
@@ -56,6 +57,7 @@ export function buildProjectTree(
   for (const note of notes) {
     const top = note.path.split("/")[0] ?? "";
     if (RESERVED_TOP_LEVEL.has(top)) continue;
+    if (isGeneratedNotePath(note.path)) continue;
 
     let project = note.project ?? null;
     let docType = note.doc_type ?? null;

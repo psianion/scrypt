@@ -23,9 +23,11 @@
   border-radius: 20px;
 }
 
+/* The ring sits inside the border: the field touches the top of the part
+   that scrolls, which would cut off a ring drawn around it. */
 .search-field:focus-within {
-  outline:        2px solid currentColor;
-  outline-offset: 2px;
+  outline:        2px solid var(--text);
+  outline-offset: -3px;
 }
 
 .search-field input {

@@ -24,16 +24,7 @@ export function SyncBar() {
   if (!hubConfigured) {
     return (
       <div className="sync-bar" data-testid="sync-bar">
-        <div className="sync-bar__counts">
-          <span className="sync-bar__synced">Local vault</span>
-        </div>
-        <div className="sync-bar__actions">
-          <button type="button" className="sync-bar__sync" disabled title="No sync hub configured on this instance" aria-label="Sync">
-            <RotateCw size={13} strokeWidth={1.75} aria-hidden="true" /> Sync
-          </button>
-          <button type="button" className="sync-bar__refresh" onClick={() => refreshHub({ interactive: true })} title="Check hub" aria-label="Check hub">⟳</button>
-        </div>
-        <div className="sync-bar__last">no sync hub configured</div>
+        <div className="sync-bar__none">No sync hub set up</div>
       </div>
     );
   }

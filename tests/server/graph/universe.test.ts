@@ -32,6 +32,15 @@ function sample(): UniverseNote[] {
   return notes;
 }
 
+// Six projects of different sizes, each about something else.
+function six(): UniverseNote[] {
+  const notes: UniverseNote[] = [];
+  [3, 5, 8, 12, 18, 24].forEach((count, p) => {
+    for (let i = 0; i < count; i++) notes.push(note(`projects/p${p}/research/n-${i}.md`, `p${p}`, near(p, i)));
+  });
+  return notes;
+}
+
 const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -48,6 +57,42 @@ describe("layoutUniverse", () => {
     expect(sky.galaxies.map((g) => g.count)).toEqual([5, 12]);
     const [g, h] = sky.galaxies;
     expect(dist(g!, h!)).toBeGreaterThanOrEqual((g!.radius + h!.radius) * 0.9);
+  });
+
+  test("sizes a galaxy by the notes and constellations in it, within limits", () => {
+    const sky = layoutUniverse(six(), [], "m");
+    for (const g of sky.galaxies) {
+      const groups = sky.constellations.filter((c) => c.project === g.project).length;
+      const want = Math.max(90, 60 + 14 * Math.sqrt(g.count) + 12 * groups);
+      expect(g.radius).toBe(Math.round(want * 10) / 10);
+    }
+    expect(sky.galaxies[0]!.radius).toBeLessThan(sky.galaxies[5]!.radius);
+
+    const one = layoutUniverse([note("projects/solo/research/one.md", "solo", near(0, 0))], [], "m");
+    expect(one.galaxies[0]!.radius).toBe(90);
+    const many: UniverseNote[] = [];
+    for (let i = 0; i < 200; i++) many.push(note(`projects/big/research/n-${i}.md`, "big", near(i % 8, i % 5)));
+    expect(layoutUniverse(many, [], "m").galaxies[0]!.radius).toBe(320);
+  });
+
+  test("packs six galaxies into a compact sky, none overlapping", () => {
+    const unread = six().map((n) => (n.project === "p2" ? { ...n, vector: null } : n));
+    for (const notes of [six(), unread]) {
+      const { galaxies } = layoutUniverse(notes, [], "m");
+      expect(galaxies).toHaveLength(6);
+      const middle = {
+        x: galaxies.reduce((s, g) => s + g.x, 0) / 6,
+        y: galaxies.reduce((s, g) => s + g.y, 0) / 6,
+        z: galaxies.reduce((s, g) => s + g.z, 0) / 6,
+      };
+      const largest = Math.max(...galaxies.map((g) => g.radius));
+      galaxies.forEach((g, i) => {
+        expect(dist(g, middle)).toBeLessThanOrEqual(2.2 * largest + largest);
+        for (const other of galaxies.slice(i + 1)) {
+          expect(dist(g, other)).toBeGreaterThanOrEqual((g.radius + other.radius) * 0.95);
+        }
+      });
+    }
   });
 
   test("groups notes that mean the same thing into a constellation named after them", () => {
@@ -123,6 +168,7 @@ describe("layoutUniverse", () => {
     expect(sky.galaxies).toHaveLength(1);
     expect(sky.constellations).toHaveLength(1);
     expect(sky.stars).toHaveLength(1);
+    expect(sky.galaxies[0]).toMatchObject({ x: 0, y: 0, z: 0 });
     expect(dist(sky.stars[0]!, sky.galaxies[0]!)).toBeLessThan(40);
   });
 });

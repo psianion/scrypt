@@ -12,8 +12,8 @@ afterEach(() => {
   view = null;
 });
 
-// The cursor starts on the first line, so the lines under test come after it.
-function open(...lines: string[]) {
+// An editor nobody has clicked into yet.
+function create(...lines: string[]) {
   view = new EditorView({
     state: EditorState.create({
       doc: ["start", ...lines].join("\n"),
@@ -22,6 +22,21 @@ function open(...lines: string[]) {
     parent: document.body,
   });
   return view;
+}
+
+// Gives the editor the focus or takes it away, as the editor itself sees it,
+// and it learns of the change on its next update. A real focus will not do
+// here: with one, happy-dom fires selection events in the middle of an update.
+function focus(v: EditorView, on = true) {
+  Object.defineProperty(v, "hasFocus", { value: on, configurable: true });
+  v.dispatch({});
+}
+
+// An editor in use. The cursor starts on the first line, so the lines under test come after it.
+function open(...lines: string[]) {
+  const v = create(...lines);
+  focus(v);
+  return v;
 }
 
 // The rendered line, counted from 1 like the document's lines.
@@ -45,6 +60,31 @@ describe("live preview", () => {
 
     v.dispatch({ selection: { anchor: 0 } });
     expect(line(v, 2).textContent).toBe("Heading");
+  });
+
+  test("renders every line, with none marked as being edited, until the editor has the focus", () => {
+    const v = create("plain");
+    v.dispatch({ changes: { from: 0, to: 5, insert: "## Top" } });
+    expect(line(v, 1).textContent).toBe("Top");
+    expect(v.dom.querySelector(".cm-md-active")).toBeNull();
+
+    focus(v);
+    expect(line(v, 1).textContent).toBe("## Top");
+    expect(line(v, 1).classList.contains("cm-md-active")).toBe(true);
+
+    focus(v, false);
+    expect(line(v, 1).textContent).toBe("Top");
+    expect(v.dom.querySelector(".cm-md-active")).toBeNull();
+  });
+
+  test("shows a wikilink as a link with no brackets, and as typed on the line being edited", () => {
+    const v = open("See [[Garden plan]] and [[notes/soil|the soil note]].");
+    expect(line(v, 2).textContent).toBe("See Garden plan and the soil note.");
+    const links = Array.from(line(v, 2).querySelectorAll(".cm-md-link")).map((el) => el.textContent);
+    expect(links).toEqual(["Garden plan", "the soil note"]);
+
+    v.dispatch({ selection: { anchor: v.state.doc.line(2).to } });
+    expect(line(v, 2).textContent).toBe("See [[Garden plan]] and [[notes/soil|the soil note]].");
   });
 
   test("shows every line a selection touches as typed", () => {

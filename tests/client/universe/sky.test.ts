@@ -1,6 +1,6 @@
 // tests/client/universe/sky.test.ts
 import { describe, test, expect } from "bun:test";
-import { projector } from "../../../src/client/universe/camera";
+import { axes, projector } from "../../../src/client/universe/camera";
 import { buildSky, daysSince, nearest } from "../../../src/client/universe/sky";
 import type { UniverseResponse, UniverseStar } from "../../../src/shared/universe-types";
 
@@ -73,6 +73,26 @@ describe("buildSky", () => {
       }
     }
     expect(sky.limits.far).toBeGreaterThan(sky.home.dist);
+  });
+
+  test("the home camera is close enough that the galaxies fill the view", () => {
+    const { tx, ty, tz, yaw, pitch } = sky.home;
+    const extent = Math.max(...data.galaxies.map((g) => Math.hypot(g.x - tx, g.y - ty, g.z - tz) + g.radius * 1.14));
+    // A point that far to the side of the target lands 46% of the shorter side from the middle.
+    const side = axes(yaw, pitch), view = { w: 1440, h: 900 };
+    const p = projector(sky.home, view)(tx + side.rx * extent, ty + side.ry * extent, tz + side.rz * extent)!;
+    expect(p[0] - view.w / 2).toBeCloseTo(0.46 * 900, 6);
+  });
+
+  test("the home camera comes no closer than the near limit", () => {
+    const small = buildSky({ ...data, galaxies: [{ ...data.galaxies[0]!, radius: 40 }] }, NOW);
+    expect(small.home.dist).toBe(small.limits.near);
+  });
+
+  test("galaxies are named from the home view, constellations once a galaxy is in focus", () => {
+    expect(sky.wide).toBeLessThan(sky.home.dist);
+    // The chart flies to 2.6 of a galaxy's radius to focus it.
+    for (const g of data.galaxies) expect(g.radius * 2.6).toBeLessThan(sky.wide);
   });
 
   test("an empty sky still gives a camera", () => {

@@ -170,7 +170,7 @@ export function createChart(canvas: HTMLCanvasElement, events: ChartEvents): Cha
     if (!click || !sky || !frame) return;
     const star = pick(frame.x, frame.y, frame.on, p[0], p[1]);
     if (star >= 0) { events.onStar(star); return; }
-    if (cam.dist > 900) {
+    if (cam.dist > sky.wide) {
       const galaxy = pick(frame.gx, frame.gy, null, p[0], p[1], 100);
       if (galaxy >= 0) events.onGalaxy(galaxy);
     }

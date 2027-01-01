@@ -7,7 +7,7 @@ import { JournalCalendar } from "../components/JournalCalendar";
 import { ActivityStrip } from "../components/ActivityStrip";
 import { deriveProjectDocType } from "../components/FolderTree.helpers";
 import { Markdown } from "../ui/Markdown";
-import { todayKey, dayKey, formatEntryDateTime, formatDayHeading } from "../../shared/date";
+import { todayKey, dayKey, formatLocalTime, formatLocalEntryDateTime, formatDayHeading } from "../../shared/date";
 import "./JournalView.css";
 
 const DAY = 86_400_000;
@@ -146,8 +146,8 @@ export function JournalView() {
 
           {entries.map((e) => (
             <article key={e.id} data-testid={`entry-${e.id}`} className="today-entry">
-              <time dateTime={e.id} title={formatEntryDateTime(e.id)}>
-                {e.displayTime}
+              <time dateTime={e.id} title={formatLocalEntryDateTime(e.id)}>
+                {formatLocalTime(e.id)}
               </time>
               <Markdown source={e.body} className="today-entry-body" />
             </article>

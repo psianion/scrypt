@@ -191,6 +191,39 @@ function projectOf(n: UniverseNote): string {
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
+const PACK_ROUNDS = 300;
+const PACK_PULL = 0.02;
+const PACK_GAP = 1.08;
+const SETTLE_ROUNDS = 40;
+
+/**
+ * Draws the galaxies together until they sit side by side. Each round moves
+ * every one a little toward the middle of them all, then pushes apart any two
+ * that came closer than their radii and a gap allow. Changes `at` in place.
+ */
+function pack(at: [number, number, number][], radii: number[]): void {
+  const n = at.length;
+  const part = () => {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = at[i]!, b = at[j]!;
+      const need = (radii[i]! + radii[j]!) * PACK_GAP;
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      if (d >= need) continue;
+      // Two on one spot have no line between them: the earlier one goes left.
+      const line = d > 1e-9 ? [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d] : [1, 0, 0];
+      const push = (need - d) / 2;
+      for (let k = 0; k < 3; k++) { a[k] = a[k]! - line[k]! * push; b[k] = b[k]! + line[k]! * push; }
+    }
+  };
+  for (let round = 0; round < PACK_ROUNDS; round++) {
+    const mid = [0, 1, 2].map((k) => at.reduce((s, p) => s + p[k]!, 0) / n);
+    for (const p of at) for (let k = 0; k < 3; k++) p[k] = p[k]! + (mid[k]! - p[k]!) * PACK_PULL;
+    part();
+  }
+  // Parting one pair can press another together; a few rounds without the pull undo that.
+  for (let round = 0; round < SETTLE_ROUNDS; round++) part();
+}
+
 export function layoutUniverse(
   input: UniverseNote[],
   links: { source: string; target: string }[],
@@ -214,7 +247,8 @@ export function layoutUniverse(
     const k = embedded.length < 4 ? 1 : Math.min(MAX_CONSTELLATIONS, Math.max(1, Math.round(Math.sqrt(embedded.length / 2))));
     const owner = cluster(embedded.map((n) => n.vector!), dims, k);
     const groups = Math.max(1, ...owner.map((c) => c + 1));
-    return { project, members, embedded, owner, groups, radius: 150 + 20 * groups, centre: embedded.length > 0 ? mean(embedded.map((n) => n.vector!), dims) : null };
+    const radius = round1(Math.min(320, Math.max(90, 60 + 14 * Math.sqrt(members.length) + 12 * groups)));
+    return { project, members, embedded, owner, groups, radius, centre: embedded.length > 0 ? mean(embedded.map((n) => n.vector!), dims) : null };
   });
   const placed = plans.filter((p) => p.centre);
   const spots = principalCoords(placed.map((p) => p.centre!), dims, 3);
@@ -226,18 +260,19 @@ export function layoutUniverse(
   }
   // A ring wide enough that neighbours on it do not overlap either.
   const ringRadius = plans.length > 1 ? (Math.max(...plans.map((p) => p.radius)) * 0.95) / Math.sin(Math.PI / plans.length) : 0;
-  const galaxyAt = new Map<string, [number, number, number]>();
-  plans.forEach((plan, index) => {
+  const starts = plans.map((plan, index): [number, number, number] => {
     const slot = placed.indexOf(plan);
-    if (plans.length === 1) galaxyAt.set(plan.project, [0, 0, 0]);
-    else if (slot >= 0 && placed.length === plans.length && spread > 0 && Number.isFinite(spread)) {
-      galaxyAt.set(plan.project, [spots[slot]![0]! * spread, spots[slot]![1]! * spread, spots[slot]![2]! * spread]);
-    } else {
-      // Nothing to go by (a project without embeddings, or identical ones): a plain ring.
-      const a = (index / plans.length) * Math.PI * 2;
-      galaxyAt.set(plan.project, [Math.cos(a) * ringRadius, 0, Math.sin(a) * ringRadius]);
+    if (plans.length === 1) return [0, 0, 0];
+    if (slot >= 0 && placed.length === plans.length && spread > 0 && Number.isFinite(spread)) {
+      return [spots[slot]![0]! * spread, spots[slot]![1]! * spread, spots[slot]![2]! * spread];
     }
+    // Nothing to go by (a project without embeddings, or identical ones): a plain ring.
+    const a = (index / plans.length) * Math.PI * 2;
+    return [Math.cos(a) * ringRadius, 0, Math.sin(a) * ringRadius];
   });
+  // That start keeps the order of things but leaves wide gaps; close them.
+  pack(starts, plans.map((p) => p.radius));
+  const galaxyAt = new Map(plans.map((plan, index) => [plan.project, starts[index]!]));
 
   const galaxies: UniverseGalaxy[] = [];
   const constellations: UniverseConstellation[] = [];
