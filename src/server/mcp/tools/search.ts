@@ -47,6 +47,8 @@ interface SearchHit {
 interface Output {
   results: SearchHit[];
   queries: string[];
+  /** Present when no result is a real match. */
+  note?: string;
 }
 
 interface NoteMeta {
@@ -76,7 +78,7 @@ function clip(text: string, query: string, max: number): { text: string; truncat
 export const searchTool: ToolDef<Input, Output> = {
   name: "search",
   description:
-    "Find notes. Start here: combines keyword and semantic ranking, applies project/doc_type/thread/folder filters before ranking, and returns one passage per note with its line range (lines count from 0 in the note body, as in get_note). Generated project indexes and SCHEMA.md are left out. Pass `queries` with a few phrasings of the same question to widen recall. Cite hits by `id`.",
+    "Find notes. Start here: combines keyword and semantic ranking, applies project/doc_type/thread/folder filters before ranking, and returns one passage per note with its line range (lines count from 0 in the note body, as in get_note). Generated project indexes and SCHEMA.md are left out. Pass `queries` with a few phrasings of the same question to widen recall. Cite hits by `id`. `note` says when nothing matches closely.",
   inputSchema: {
     type: "object",
     properties: {
@@ -155,8 +157,15 @@ export const searchTool: ToolDef<Input, Output> = {
       for (const m of metas) metaByPath.set(m.path, m);
     }
 
+    const note = top.every((t) => t.best.weak)
+      ? top.length > 0
+        ? "Nothing matches closely. These notes only share some words with the query; the vault may not hold the answer."
+        : "Nothing matches."
+      : undefined;
+
     return {
       queries,
+      ...(note ? { note } : {}),
       results: top.map(({ score, best, query }) => {
         const passage = best.passage ?? null;
         const clipped = clip(passage?.text ?? "", query, PASSAGE_MAX_CHARS);

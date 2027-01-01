@@ -71,6 +71,17 @@ describe("search tool", () => {
   const run = (input: Parameters<typeof searchTool.handler>[1]) =>
     searchTool.handler(ctx, input, "c");
 
+  test("says so when nothing matches closely, and only then", async () => {
+    note("garden/tomatoes.md", "Tomatoes", "water at the root");
+    chunk("garden/tomatoes.md", "c0", "Water at the root.", [3, 9], NEAR);
+    const weak = await run({ query: "hot water boiler repair" });
+    expect(weak.results).toHaveLength(1);
+    expect(weak.note).toStartWith("Nothing matches closely.");
+    expect((await run({ query: "zebra" })).note).toBe("Nothing matches.");
+    expect((await run({ query: "near" })).note).toBeUndefined();
+    expect((await run({ query: "water root" })).note).toBeUndefined();
+  });
+
   test("a semantic hit carries its passage, line range and a citable id", async () => {
     note("garden/tomatoes.md", "Tomatoes", "body");
     chunk("garden/tomatoes.md", "c0", "Water tomatoes at the root.", [3, 9], NEAR);

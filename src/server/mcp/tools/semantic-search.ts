@@ -5,7 +5,7 @@ import type { ToolDef, ToolContext } from "../types";
 import { DOC_TYPES, type DocType } from "../../vocab/doc-types";
 import { formatEntryDateTime } from "../../../shared/date";
 import { filteredPaths } from "../../note-filter";
-import { semanticFloor } from "../../embeddings/relevance";
+import { queryFloor } from "../../embeddings/relevance";
 
 interface Input {
   query: string;
@@ -100,7 +100,7 @@ export const semanticSearchTool: ToolDef<Input, Output> = {
       );
     }
     const limit = input.limit ?? 20;
-    const minScore = input.min_score ?? semanticFloor(0.3);
+    const minScore = input.min_score ?? queryFloor(ctx.engine.model);
     let vectors: Float32Array[];
     try {
       vectors = await ctx.engine.embedBatch([input.query], "query");

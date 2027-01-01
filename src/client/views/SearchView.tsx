@@ -17,7 +17,7 @@ import "./SearchView.css";
 /** A listed note. Notes listed by tag alone have no passage and no ranks. */
 type Row = Pick<
   SearchHit,
-  "path" | "title" | "fts_rank" | "sem_rank" | "passage" | "project" | "doc_type"
+  "path" | "title" | "fts_rank" | "sem_rank" | "weak" | "passage" | "project" | "doc_type"
 >;
 
 // Lines of the note shown before and after the passage in the preview.
@@ -401,6 +401,11 @@ export function SearchView() {
             </div>
           ) : shown.length > 0 ? (
             <>
+              {shown.every((r) => r.weak) && (
+                <p className="search-state" role="status">
+                  Nothing matches closely. These notes only share some of the words.
+                </p>
+              )}
               <div className="search-results" ref={listRef}>
                 {shown.map((r, i) => {
                   const meta = matchedBy(r);
