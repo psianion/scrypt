@@ -54,7 +54,7 @@
 }
 
 .modal-title {
-  font-family: 'Poppins', sans-serif;
+  font-family: var(--font-sans);
   font-size:   18px;
   font-weight: 600;
   color:       var(--text-strong);

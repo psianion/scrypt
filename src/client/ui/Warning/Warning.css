@@ -8,7 +8,7 @@
   border: 1px solid rgba(245, 198, 120, 0.20);
   border-radius: var(--radius-md);
   color: var(--warning);
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 20px;
 }

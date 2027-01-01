@@ -4,7 +4,7 @@
   gap: 4px;
   padding: 6px 10px;
   font-size: 11px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   border-top: 1px solid var(--border-subtle);
   background: var(--surface);
 }

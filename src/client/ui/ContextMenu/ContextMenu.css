@@ -17,7 +17,7 @@
   gap:           var(--space-3);
   padding:       6px 10px;
   border-radius: var(--radius-sm);
-  font-family:   'Inter', sans-serif;
+  font-family:   var(--font-sans);
   font-size:     13px;
   color:         var(--text);
   cursor:        pointer;
@@ -60,7 +60,7 @@
   background: transparent;
 }
 
-/* Icon slot — sized to match 13px Inter row. */
+/* Icon slot — sized to match the 13px text row. */
 .context-menu-item-icon {
   display:      inline-flex;
   align-items:  center;

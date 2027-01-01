@@ -1,18 +1,6 @@
 import { useNavigate, useLocation } from "react-router";
-import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
-import {
-  ChevronsDownUp,
-  Database,
-  FileText,
-  Hash,
-  Home,
-  ListChecks,
-  Network,
-  Plus,
-  RotateCw,
-  Search,
-  Settings as SettingsIcon,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronsDownUp, Plus, RotateCw } from "lucide-react";
 import { useStore } from "../store";
 import { api } from "../api";
 import { FolderTree } from "./FolderTree";
@@ -20,24 +8,6 @@ import { SyncBar } from "./SyncBar";
 import { topLevelProjects } from "./FolderTree.helpers";
 import { ContextMenu, type ContextMenuPosition } from "../ui";
 import "./Sidebar.css";
-
-type LucideIcon = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }>;
-
-interface NavItem {
-  label: string;
-  path: string;
-  icon: LucideIcon;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { label: "Journal", path: "/journal", icon: Home },
-  { label: "Notes", path: "/notes", icon: FileText },
-  { label: "Tasks", path: "/tasks", icon: ListChecks },
-  { label: "Search", path: "/search", icon: Search },
-  { label: "Graph", path: "/graph", icon: Network },
-  { label: "Data", path: "/data", icon: Database },
-  { label: "Tags", path: "/tags", icon: Hash },
-];
 
 const FOLDER_TREE_EXPANDED_KEY = "scrypt.sidebar.expanded";
 
@@ -106,38 +76,10 @@ export function Sidebar({ onNewNote }: SidebarProps = {}) {
     );
   }
 
-  const isJournalActive =
-    location.pathname === "/journal" || location.pathname === "/";
-  const isSettingsActive = location.pathname === "/settings";
-
   return (
     <nav data-testid="sidebar" className="sidebar">
-      <div className="sidebar-brand">Scrypt</div>
-
-      <div className="sidebar-section">
-        <div className="sidebar-label">Navigate</div>
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            item.path === "/journal"
-              ? isJournalActive
-              : location.pathname === item.path;
-          return (
-            <button
-              key={item.path}
-              type="button"
-              className="sidebar-item"
-              data-active={isActive ? "" : undefined}
-              aria-current={isActive ? "page" : undefined}
-              onClick={() => navigate(item.path)}
-            >
-              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="sidebar-item-label">{item.label}</span>
-            </button>
-          );
-        })}
-
-        {onNewNote && (
+      {onNewNote && (
+        <div className="sidebar-section">
           <button
             type="button"
             className="sidebar-item sidebar-item--new"
@@ -146,8 +88,8 @@ export function Sidebar({ onNewNote }: SidebarProps = {}) {
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className="sidebar-item-label">New note</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="sidebar-section sidebar-section--projects">
         <div className="sidebar-projects-header">
@@ -212,17 +154,6 @@ export function Sidebar({ onNewNote }: SidebarProps = {}) {
       </div>
 
       <SyncBar />
-
-      <button
-        type="button"
-        className="sidebar-item sidebar-item--footer"
-        data-active={isSettingsActive ? "" : undefined}
-        aria-current={isSettingsActive ? "page" : undefined}
-        onClick={() => navigate("/settings")}
-      >
-        <SettingsIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span className="sidebar-item-label">Settings</span>
-      </button>
 
       {treeMenu && (
         <ContextMenu

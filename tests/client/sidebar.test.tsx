@@ -1,10 +1,9 @@
 // tests/client/sidebar.test.tsx
 //
-// Wave 1 smoke test for the rewritten Sidebar.
-// Complements tests/client/app-shell.test.tsx (which already validates the
-// sidebar's nav-item labels in the full app shell). These tests focus on the
-// Wave 1-specific bits: lucide-rendered icons, token-class migration, and
-// the new tree-area ContextMenu wiring.
+// Smoke test for the Sidebar, the note browser shown on the notes routes.
+// Complements tests/client/app-shell.test.tsx (which checks where the shell
+// mounts it). These tests focus on the token-class migration, the absence of
+// app navigation, and the tree-area ContextMenu wiring.
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import {
@@ -42,7 +41,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function renderSidebar(path = "/journal") {
+function renderSidebar(path = "/notes") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Sidebar />
@@ -58,7 +57,7 @@ describe("Sidebar (Wave 1 rewrite)", () => {
     expect(sidebar.classList.contains("sidebar--collapsed")).toBe(false);
   });
 
-  test("each nav item is a token-class button with a lucide svg icon", () => {
+  test("carries no links to other screens", () => {
     renderSidebar();
     const sidebar = screen.getByTestId("sidebar");
     for (const label of [
@@ -71,39 +70,25 @@ describe("Sidebar (Wave 1 rewrite)", () => {
       "Tags",
       "Settings",
     ]) {
-      const btn = within(sidebar).getByText(label).closest("button");
-      expect(btn).not.toBeNull();
-      expect(btn!.classList.contains("sidebar-item")).toBe(true);
-      expect(btn!.querySelector("svg")).not.toBeNull();
+      expect(within(sidebar).queryByText(label)).toBeNull();
     }
-  });
-
-  test("active nav item sets data-active and aria-current", () => {
-    renderSidebar("/graph");
-    const graphBtn = screen.getByText("Graph").closest("button");
-    expect(graphBtn?.getAttribute("data-active")).toBe("");
-    expect(graphBtn?.getAttribute("aria-current")).toBe("page");
-  });
-
-  test("root '/' path marks Journal as active (alias)", () => {
-    renderSidebar("/");
-    const journalBtn = screen.getByText("Journal").closest("button");
-    expect(journalBtn?.getAttribute("aria-current")).toBe("page");
   });
 
   test("renders the New note row only when onNewNote is provided", () => {
     const { rerender } = render(
-      <MemoryRouter initialEntries={["/journal"]}>
+      <MemoryRouter initialEntries={["/notes"]}>
         <Sidebar />
       </MemoryRouter>,
     );
     expect(screen.queryByText("New note")).toBeNull();
     rerender(
-      <MemoryRouter initialEntries={["/journal"]}>
+      <MemoryRouter initialEntries={["/notes"]}>
         <Sidebar onNewNote={() => {}} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("New note")).toBeTruthy();
+    const btn = screen.getByText("New note").closest("button");
+    expect(btn!.classList.contains("sidebar-item")).toBe(true);
+    expect(btn!.querySelector("svg")).not.toBeNull();
   });
 
   test("right-clicking the folder-tree area opens a ContextMenu", () => {
@@ -126,6 +111,6 @@ describe("Sidebar (Wave 1 rewrite)", () => {
     renderSidebar();
     const sidebar = screen.getByTestId("sidebar");
     expect(sidebar.classList.contains("sidebar--collapsed")).toBe(true);
-    expect(within(sidebar).queryByText("Journal")).toBeNull();
+    expect(within(sidebar).queryByTestId("sidebar-tree")).toBeNull();
   });
 });

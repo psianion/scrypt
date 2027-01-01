@@ -2,7 +2,7 @@
  * Source of truth: docs/pencils/03-navigation-overlays.md §Sidebar + §Folder Rows.
  * Rules in the two "verbatim" blocks below are copied byte-for-byte from the pencil.
  * Rules below "/* --- Supplementary ..." are Sidebar-specific scaffolding that the
- * pencil doesn't cover (brand row, projects section, footer button, collapsed state).
+ * pencil doesn't cover (projects section, collapsed state).
  * Zero hard-coded hex — every colour reads from var(--*).
  */
 
@@ -10,7 +10,7 @@
 
 .sidebar {
   width:        240px;
-  height:       100vh;
+  height:       100%;
   display:      flex;
   flex-direction: column;
   background:   var(--bg);
@@ -24,7 +24,7 @@
 }
 
 .sidebar-label {
-  font-family:    'JetBrains Mono', monospace;
+  font-family:    var(--font-mono);
   font-size:      10px;
   font-weight:    500;
   letter-spacing: 2px;
@@ -39,7 +39,7 @@
   gap:           var(--space-3);    /* 6px */
   padding:       6px var(--space-4);
   border-radius: var(--radius-sm);
-  font-family:   'Inter', sans-serif;
+  font-family:   var(--font-sans);
   font-size:     13px;
   color:         var(--text-muted);
   cursor:        pointer;
@@ -48,10 +48,6 @@
 .sidebar-item:hover {
   background: var(--surface-hover);
   color:      var(--text);
-}
-.sidebar-item[data-active] {
-  background: var(--surface-active);
-  color:      var(--text-strong);
 }
 
 /* ---------- VERBATIM from 03-navigation-overlays.md §Folder Rows ---------- */
@@ -62,7 +58,7 @@
   gap:           var(--space-2);
   padding:       5px var(--space-4);
   border-radius: var(--radius-sm);
-  font-family:   'Inter', sans-serif;
+  font-family:   var(--font-sans);
   font-size:     13px;
   cursor:        pointer;
   color:         var(--text-muted);
@@ -97,16 +93,6 @@
   white-space:  nowrap;
 }
 
-.sidebar-brand {
-  font-family:    'JetBrains Mono', monospace;
-  font-size:      11px;
-  font-weight:    600;
-  letter-spacing: 3px;
-  text-transform: uppercase;
-  color:          var(--text-strong);
-  padding:        var(--space-6) var(--space-6) var(--space-4);
-}
-
 .sidebar-section--projects {
   flex:           1 1 auto;
   min-height:     0;
@@ -130,7 +116,7 @@
   display:     inline-flex;
   align-items: center;
   gap:         var(--space-2);
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size:   11px;
   color:       var(--text-muted);
   cursor:      pointer;
@@ -161,7 +147,7 @@
   background:     transparent;
   border:         1px solid var(--border-subtle);
   color:          var(--text-muted);
-  font-family:    'JetBrains Mono', monospace;
+  font-family:    var(--font-mono);
   font-size:      11px;
   font-weight:    500;
   letter-spacing: 0.4px;
@@ -191,14 +177,13 @@
   min-height:  0;
   overflow-y:  auto;
   padding:     var(--space-2) var(--space-2) var(--space-4);
-  /* File/folder tree uses JetBrains Mono — chips above stay Inter, the
-   * micro-label header stays mono via .sidebar-label, but every row inside
-   * the tree (project headers, doc-type rows, note titles) reads as code. */
-  font-family: 'JetBrains Mono', monospace;
+  /* File/folder tree uses the mono face: every row inside the tree (project
+   * headers, doc-type rows, note titles) reads as code. */
+  font-family: var(--font-mono);
   font-size:   12px;
   line-height: 1.4;
 }
-/* Cascade JetBrains Mono into FolderTree's inline-styled rows. FolderTree
+/* Cascade the mono face into FolderTree's inline-styled rows. FolderTree
  * uses Tailwind utilities (`text-sm`, `text-xs`) which only set size, not
  * family — so we inherit family from the wrapper. */
 .sidebar-tree * {
@@ -210,13 +195,6 @@
 }
 .sidebar-item--new:hover {
   color: var(--text-strong);
-}
-
-.sidebar-item--footer {
-  border-top:    1px solid var(--border-subtle);
-  border-radius: 0;
-  margin:        0;
-  padding:       var(--space-4) var(--space-6);
 }
 
 .sidebar--collapsed {

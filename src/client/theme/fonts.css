@@ -1,25 +1,25 @@
 /* src/client/theme/fonts.css
- * Poppins (headings), Inter (body), JetBrains Mono (metadata).
- * Actual font loading happens via <link> in index.html for best FCP.
- * This file defines the typography utility classes from docs/pencils/01-foundations.md.
+ * Typography utility classes: headings and body in var(--font-sans),
+ * metadata in var(--font-mono). The families are defined in tokens.css and
+ * the font files are loaded by the @fontsource imports in main.tsx.
  */
 
-.display  { font-family: 'Poppins', sans-serif; font-size: 40px; font-weight: 600; line-height: 48px; }
-.h1       { font-family: 'Poppins', sans-serif; font-size: 32px; font-weight: 600; line-height: 40px; }
-.h2       { font-family: 'Poppins', sans-serif; font-size: 24px; font-weight: 600; line-height: 32px; }
-.h3       { font-family: 'Poppins', sans-serif; font-size: 20px; font-weight: 500; line-height: 28px; }
+.display  { font-family: var(--font-sans); font-size: 40px; font-weight: 600; line-height: 48px; }
+.h1       { font-family: var(--font-sans); font-size: 32px; font-weight: 600; line-height: 40px; }
+.h2       { font-family: var(--font-sans); font-size: 24px; font-weight: 600; line-height: 32px; }
+.h3       { font-family: var(--font-sans); font-size: 20px; font-weight: 500; line-height: 28px; }
 
-.body-lg  { font-family: 'Inter', sans-serif; font-size: 16px; font-weight: 400; line-height: 26px; }
-.body     { font-family: 'Inter', sans-serif; font-size: 14px; font-weight: 400; line-height: 22px; }
-.caption  { font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 400; line-height: 18px; }
-.micro    { font-family: 'Inter', sans-serif; font-size: 11px; font-weight: 400; line-height: 16px; }
+.body-lg  { font-family: var(--font-sans); font-size: 16px; font-weight: 400; line-height: 26px; }
+.body     { font-family: var(--font-sans); font-size: 14px; font-weight: 400; line-height: 22px; }
+.caption  { font-family: var(--font-sans); font-size: 12px; font-weight: 400; line-height: 18px; }
+.micro    { font-family: var(--font-sans); font-size: 11px; font-weight: 400; line-height: 16px; }
 
-.mono-body    { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 400; line-height: 22px; }
-.mono-caption { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; line-height: 18px; }
-.mono-micro   { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 400; line-height: 16px; }
+.mono-body    { font-family: var(--font-mono); font-size: 14px; font-weight: 400; line-height: 22px; }
+.mono-caption { font-family: var(--font-mono); font-size: 12px; font-weight: 400; line-height: 18px; }
+.mono-micro   { font-family: var(--font-mono); font-size: 11px; font-weight: 400; line-height: 16px; }
 
 .label-caps {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 2px;

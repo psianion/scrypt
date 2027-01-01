@@ -172,12 +172,6 @@ export const api = {
       }),
   },
 
-  data: {
-    list: () => json<{ file: string }[]>("/api/data"),
-    get: (file: string) => json<Record<string, unknown>[]>(`/api/data/${file}`),
-    schema: (file: string) => json<{ headers: string[]; types: string[]; rowCount: number }>(`/api/data/${file}/schema`),
-  },
-
   sync: {
     localStatus: () => json<{ notPushed: string[] }>("/api/sync/local-status"),
     status: () => json<HubStatus>("/api/sync/status"),
