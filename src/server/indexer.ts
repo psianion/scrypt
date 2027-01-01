@@ -348,6 +348,11 @@ export class Indexer {
 
   async removeNote(path: string): Promise<void> {
     if (this.disposed) return;
+    // Chunks and sections are keyed by path, not by the notes row, so they go
+    // first and unconditionally: after a move the notes row already carries
+    // the new path, and a leftover chunk keeps a gone note in semantic search.
+    this.db.query("DELETE FROM note_chunk_embeddings WHERE note_path = ?").run(path);
+    this.db.query("DELETE FROM note_sections WHERE note_path = ?").run(path);
     const row = this.db
       .query("SELECT id FROM notes WHERE path = ?")
       .get(path) as { id: number } | null;
