@@ -152,3 +152,31 @@ test("rejects an invalid date key", async () => {
   )!;
   expect(res.status).toBe(400);
 });
+
+function poster(router: ReturnType<typeof setup>["router"]) {
+  return async (body: string, client_tag?: string, date = "2026-06-09") => {
+    const res = await router.handle(
+      new Request(`http://x/api/journal/${date}/entries`, {
+        method: "POST",
+        body: JSON.stringify({ body, client_tag }),
+      }),
+    )!;
+    return { status: res.status, entries: (await res.json()).entries as { body: string }[] };
+  };
+}
+
+test("POST with a repeated client_tag adds the entry once, even at the same moment", async () => {
+  const post = poster(setup().router);
+  const both = await Promise.all([post("once", "chat-1"), post("once", "chat-1")]);
+  expect(both.map((r) => r.status)).toEqual([200, 200]);
+  expect((await post("once", "chat-1")).entries).toHaveLength(1);
+  expect((await post("other", "chat-2")).entries).toHaveLength(2);
+  expect((await post("next day", "chat-1", "2026-06-10")).entries).toHaveLength(1);
+});
+
+test("entries sent at the same moment are all kept", async () => {
+  const post = poster(setup().router);
+  await Promise.all(["a", "b", "c"].map((body) => post(body)));
+  const { entries } = await post("d");
+  expect(entries.map((e) => e.body).sort()).toEqual(["a", "b", "c", "d"]);
+});

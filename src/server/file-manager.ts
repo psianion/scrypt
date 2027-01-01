@@ -4,6 +4,7 @@ import { mkdir, rename, readdir, stat } from "node:fs/promises";
 import { join, relative, dirname, resolve, sep } from "node:path";
 import { parseFrontmatter, stringifyFrontmatter, mergeServerTimestamps } from "./parsers";
 import { toPosix } from "./paths";
+import { isoFromMs } from "../shared/date";
 import type { Note, NoteMeta, FileEvent, IngestBlock } from "../shared/types";
 
 function stringOrNull(v: unknown): string | null {
@@ -72,7 +73,8 @@ export class FileManager {
       title: String(frontmatter.title || path.split("/").pop()?.replace(".md", "") || ""),
       tags: meta.tags,
       created: String(frontmatter.created || ""),
-      modified: String(frontmatter.modified || ""),
+      // Notes written by create_note or by hand often carry no timestamp of their own.
+      modified: String(frontmatter.modified || isoFromMs(file.lastModified)),
       aliases: Array.isArray(frontmatter.aliases) ? frontmatter.aliases.map(String) : [],
       domain: meta.domain,
       subdomain: meta.subdomain,

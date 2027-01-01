@@ -222,3 +222,21 @@ describe("GET /api/tasks/list — filter and pagination interactions", () => {
     expect(allAfter.body.total).toBe(1);
   });
 });
+
+test("POST /api/tasks with a repeated client_tag returns the same task", async () => {
+  const { router, repo } = buildRouter();
+  const post = async () => {
+    const res = await router.handle(
+      new Request("http://x/api/tasks", {
+        method: "POST",
+        body: JSON.stringify({ title: "call mum", type: "CUSTOM", client_tag: "chat-1" }),
+      }),
+    );
+    return { status: res!.status, body: await res!.json() };
+  };
+  const first = await post();
+  const second = await post();
+  expect(second.status).toBe(200);
+  expect(second.body.id).toBe(first.body.id);
+  expect(repo.list().total).toBe(1);
+});

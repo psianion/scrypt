@@ -19,6 +19,11 @@ export interface JournalDoc {
 
 const ENTRY_HEADING = /^##\s+(.+?)\s*$/;
 
+// A `##` line inside an entry's text is stored as `\##`, so it is not read back as the start of
+// another entry. Lines that already begin with backslashes gain and lose one the same way.
+const escapeHeadings = (body: string) => body.replace(/^(?=\\*##\s)/gm, "\\");
+const unescapeHeadings = (body: string) => body.replace(/^\\(?=\\*##\s)/gm, "");
+
 export function parseJournalDoc(date: string, raw: string): JournalDoc {
   const { frontmatter, body } = parseFrontmatter(raw);
   const lines = body.split("\n");
@@ -32,7 +37,7 @@ export function parseJournalDoc(date: string, raw: string): JournalDoc {
     entries.push({
       id: curIso,
       displayTime: formatTime(curIso),
-      body: buf.join("\n").trim(),
+      body: unescapeHeadings(buf.join("\n").trim()),
     });
     buf = [];
   };
@@ -54,7 +59,7 @@ export function parseJournalDoc(date: string, raw: string): JournalDoc {
 
 export function serializeJournalDoc(doc: JournalDoc): string {
   const ordered = [...doc.entries].sort((a, b) => a.id.localeCompare(b.id));
-  const blocks = ordered.map((e) => `## ${e.id}\n\n${e.body}\n`).join("\n");
+  const blocks = ordered.map((e) => `## ${e.id}\n\n${escapeHeadings(e.body)}\n`).join("\n");
   const body = `# ${doc.date}\n\n${blocks}`;
   return stringifyFrontmatter(doc.frontmatter, body);
 }

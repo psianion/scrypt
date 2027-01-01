@@ -93,7 +93,14 @@ export interface ListFilter {
 export class TasksRepo {
   constructor(private db: Database) {}
 
+  /** A repeated client_tag returns the task it already made. */
   create(input: TaskCreate): Task {
+    if (input.client_tag) {
+      const prior = this.db
+        .query<Row, [string]>(`SELECT * FROM tasks WHERE client_tag = ?`)
+        .get(input.client_tag);
+      if (prior) return rowToTask(prior);
+    }
     const now = Date.now();
     const res = this.db
       .query(
@@ -109,7 +116,7 @@ export class TasksRepo {
         input.due_date ?? null,
         input.priority ?? 0,
         input.metadata ? JSON.stringify(input.metadata) : null,
-        input.client_tag ?? null,
+        input.client_tag || null,
         now,
         now,
       );
