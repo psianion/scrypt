@@ -148,3 +148,17 @@ test("batch_ingest denormalizes project/doc_type on the notes row", async () => 
   expect(row!.project).toBe("colp");
   expect(row!.doc_type).toBe("spec");
 });
+
+test("batch_ingest counts a file it saved but could not embed as ingested", async () => {
+  writeFileSync(join(srcDir, "alpha.md"), "# Alpha\n\nbody alpha");
+  ctx.embedService = {
+    embedNote: async () => {
+      throw new Error("embedding server is down");
+    },
+  };
+  const input = { source_dir: srcDir, project: "testp", client_tag: "b-down" };
+  const first = await batchIngestTool.handler(ctx, input, "c");
+  expect(first).toMatchObject({ ingested: 1, errored: 0, total_chunks: 0 });
+  expect(existsSync(join(vaultDir, "projects/testp/research/alpha.md"))).toBe(true);
+  expect(await batchIngestTool.handler(ctx, input, "c")).toMatchObject({ ingested: 0, skipped: 1, errored: 0 });
+});

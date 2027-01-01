@@ -251,10 +251,14 @@ export const batchIngestTool: ToolDef<Input, Output> = {
 
             upsertNode(ctx.db, vaultPath, title, parsed.contentHash);
 
-            const embed = await ctx.embedService.embedNote(
-              parsed,
-              correlationId,
-            );
+            // As in create_note: the file is written, so it counts as
+            // ingested even when it cannot be embedded yet.
+            const embed = await ctx.embedService
+              .embedNote(parsed, correlationId)
+              .catch((err: unknown) => {
+                console.error(`[batch_ingest] embed failed for ${vaultPath}: ${(err as Error).message}`);
+                return null;
+              });
 
             if (ctx.legacyIndexer) {
               try {
@@ -281,7 +285,7 @@ export const batchIngestTool: ToolDef<Input, Output> = {
 
             return {
               note_path: vaultPath,
-              chunks_total: embed.chunks_total,
+              chunks_total: embed?.chunks_total ?? 0,
             };
           },
         );
