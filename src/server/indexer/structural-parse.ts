@@ -47,7 +47,7 @@ export function parseStructural(
   notePath: string,
   content: string,
 ): ParsedStructural {
-  const parsed = matter(content);
+  const parsed = matter(content, {}); // {}: no shared cache, see parsers.ts
   const body = parsed.content;
   const fm = (parsed.data ?? {}) as Record<string, unknown>;
   const lines = body.split("\n");

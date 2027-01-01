@@ -1,5 +1,6 @@
 // tests/server/parsers.test.ts
 import { describe, test, expect } from "bun:test";
+import { parseStructural } from "../../src/server/indexer/structural-parse";
 import {
   parseFrontmatter,
   parseTag,
@@ -10,6 +11,21 @@ import {
   mergeServerTimestamps,
 } from "../../src/server/parsers";
 import { RESERVED_NAMESPACES } from "../../src/shared/types";
+
+describe("parseFrontmatter results are private to the caller", () => {
+  test("editing a returned frontmatter does not change the next parse of the same text", () => {
+    const text = "---\ntitle: Note\nproject: research\n---\nbody";
+    const first = parseFrontmatter(text);
+    first.frontmatter.project = "archive";
+    expect(parseFrontmatter(text).frontmatter.project).toBe("research");
+  });
+
+  test("the same holds for parseStructural", () => {
+    const text = "---\ntitle: Note\nproject: research\n---\nbody";
+    parseStructural("a.md", text).frontmatter.project = "archive";
+    expect(parseStructural("a.md", text).frontmatter.project).toBe("research");
+  });
+});
 
 describe("parseFrontmatter", () => {
   test("extracts YAML frontmatter and body", () => {
