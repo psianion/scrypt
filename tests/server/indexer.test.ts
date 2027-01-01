@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { createDatabase, initSchema } from "../../src/server/db";
 import { FileManager } from "../../src/server/file-manager";
 import { Indexer } from "../../src/server/indexer";
+import { SectionsRepo } from "../../src/server/indexer/sections-repo";
 import { extractReferenceTargets } from "../../src/server/indexer/reference-links";
 import type { Database } from "bun:sqlite";
 
@@ -45,6 +46,45 @@ async function writeTestNote(path: string, content: string) {
   mkdirSync(join(fullPath, ".."), { recursive: true });
   await Bun.write(fullPath, content);
 }
+
+describe("reindexNote and embedding", () => {
+  function indexerWith(embedNote: () => Promise<any>, onEmbedFailed?: (path: string) => void) {
+    return new Indexer(db, fm, {
+      sections: new SectionsRepo(db),
+      embedService: { embedNote } as any,
+      onEmbedFailed,
+    });
+  }
+  let prevDisable: string | undefined;
+  beforeEach(() => {
+    prevDisable = process.env.SCRYPT_EMBED_DISABLE;
+    delete process.env.SCRYPT_EMBED_DISABLE;
+  });
+  afterEach(() => {
+    if (prevDisable === undefined) delete process.env.SCRYPT_EMBED_DISABLE;
+    else process.env.SCRYPT_EMBED_DISABLE = prevDisable;
+  });
+
+  test("embedInBackground returns before embedding finishes", async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((r) => { finish = r; });
+    const idx = indexerWith(() => slow.then(() => ({})));
+    await writeTestNote("notes/bg.md", "---\ntitle: Bg\n---\nBody.");
+    await idx.reindexNote("notes/bg.md", { embedInBackground: true });
+    expect(db.query("SELECT count(*) AS n FROM notes WHERE path = 'notes/bg.md'").get()).toEqual({ n: 1 });
+    finish();
+  });
+
+  test("reports a note whose embedding failed", async () => {
+    const failed: string[] = [];
+    const idx = indexerWith(() => Promise.reject(new Error("model unreachable")), (p) => failed.push(p));
+    await writeTestNote("notes/down.md", "---\ntitle: Down\n---\nBody.");
+    await idx.reindexNote("notes/down.md");
+    expect(failed).toEqual(["notes/down.md"]);
+    // The note itself is indexed all the same.
+    expect(db.query("SELECT count(*) AS n FROM notes WHERE path = 'notes/down.md'").get()).toEqual({ n: 1 });
+  });
+});
 
 describe("reindexNote", () => {
   test("stores project, doc_type and thread from the frontmatter", async () => {

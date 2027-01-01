@@ -11,6 +11,7 @@ import {
   type EmbeddingChunk,
 } from "./chunker";
 import type { ChunkEmbeddingsRepo } from "./chunks-repo";
+import { isGeneratedNotePath } from "../note-filter";
 import type { ProgressBus } from "./progress";
 import type { ParsedStructural } from "../indexer/structural-parse";
 
@@ -77,6 +78,13 @@ export class EmbeddingService {
     const { engine, repo, bus, chunkOpts } = this.opts;
     const startedAt = Date.now();
 
+    // Generated files are not notes: keep them out of semantic search, and
+    // drop what an earlier version embedded for them.
+    if (isGeneratedNotePath(parsed.notePath)) {
+      repo.deleteByNote(parsed.notePath, engine.model);
+      return { chunks_total: 0, chunks_embedded: 0, embed_ms: 0 };
+    }
+
     const chunks = chunkNote(parsed, chunkOpts);
 
     // Fast-path: if every chunk is already cached with matching hash
@@ -93,6 +101,12 @@ export class EmbeddingService {
         ),
       )
     ) {
+      // A section may have been removed while the rest stayed as it was.
+      repo.deleteMissingChunks(
+        parsed.notePath,
+        engine.model,
+        new Set(chunks.map((c) => c.chunk_id)),
+      );
       return {
         chunks_total: chunks.length,
         chunks_embedded: chunks.length,
@@ -128,6 +142,23 @@ export class EmbeddingService {
           c.content_hash,
         )
       ) {
+        hitIds.add(c.chunk_id);
+        continue;
+      }
+      // Same text under another id (a heading moved): keep its vector.
+      const known = repo.findVectorByHash(c.note_path, engine.model, c.content_hash);
+      if (known) {
+        repo.upsert({
+          note_path: c.note_path,
+          chunk_id: c.chunk_id,
+          chunk_text: c.display_text,
+          start_line: c.start_line,
+          end_line: c.end_line,
+          model: engine.model,
+          dims: known.length,
+          vector: known,
+          content_hash: c.content_hash,
+        });
         hitIds.add(c.chunk_id);
       } else {
         misses.push(c);

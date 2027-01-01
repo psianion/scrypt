@@ -24,6 +24,8 @@ import type {
 interface Wave8Pipeline {
   sections: SectionsRepo;
   embedService: EmbedderLike;
+  /** Told about a note whose embedding failed, so it can be tried again. */
+  onEmbedFailed?: (path: string) => void;
 }
 
 export interface IndexScheduleHook {
@@ -103,7 +105,15 @@ export class Indexer {
     }
   }
 
-  async reindexNote(path: string, opts?: { skipEmbed?: boolean }): Promise<void> {
+  /**
+   * `embedInBackground`: return once the note is indexed and let embedding
+   * finish on its own. Embedding a long note takes seconds to minutes, which
+   * a save in the editor must not wait for.
+   */
+  async reindexNote(
+    path: string,
+    opts?: { skipEmbed?: boolean; embedInBackground?: boolean },
+  ): Promise<void> {
     if (this.disposed) return;
     const note = await this.fm.readNote(path);
     if (!note) return;
@@ -336,11 +346,17 @@ export class Indexer {
           })),
         );
         if (!opts?.skipEmbed && process.env.SCRYPT_EMBED_DISABLE !== "1") {
-          try {
-            await this.wave8.embedService.embedNote(parsed, randomUUID());
-          } catch (err) {
-            console.error(`[scrypt] embed failed for ${path}:`, err);
-          }
+          const wave8 = this.wave8;
+          const embedding = wave8.embedService
+            .embedNote(parsed, randomUUID())
+            .then(
+              () => {},
+              (err) => {
+                console.error(`[scrypt] embed failed for ${path}: ${(err as Error).message}`);
+                wave8.onEmbedFailed?.(path);
+              },
+            );
+          if (!opts?.embedInBackground) await embedding;
         }
       }
     }

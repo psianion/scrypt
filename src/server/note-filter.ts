@@ -17,6 +17,14 @@ export interface NoteFilter {
   skipGenerated?: boolean;
 }
 
+/**
+ * Files that describe the vault instead of holding notes: the generated
+ * project indexes, which repeat every note title, and SCHEMA.md.
+ */
+export function isGeneratedNotePath(path: string): boolean {
+  return path === "SCHEMA.md" || path === "_index.md" || path.endsWith("/_index.md");
+}
+
 /** SQL conditions (each starting with AND) on a `notes` row aliased `alias`. */
 export function noteFilterSql(
   filter: NoteFilter | undefined,

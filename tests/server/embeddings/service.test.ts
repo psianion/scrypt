@@ -65,6 +65,40 @@ describe("EmbeddingService", () => {
     });
   });
 
+  test("reuses the stored vector when only the chunk id changes", async () => {
+    await service.embedNote(parseStructural("a.md", SAMPLE), "c1");
+    const ids = repo.listByNote("a.md", engine.model).map((r) => r.chunk_id).sort();
+    // As after an edit that shifts heading positions: same text, other ids.
+    db.run("UPDATE note_chunk_embeddings SET chunk_id = chunk_id || '-old'");
+    engine.embedCalls = [];
+
+    await service.embedNote(parseStructural("a.md", SAMPLE), "c2");
+    expect(engine.embedCalls).toEqual([]);
+    expect(repo.listByNote("a.md", engine.model).map((r) => r.chunk_id).sort()).toEqual(ids);
+  });
+
+  test("drops the chunk of a removed section when the rest is unchanged", async () => {
+    await service.embedNote(parseStructural("a.md", SAMPLE), "c1");
+    engine.embedCalls = [];
+    const withoutBeta = SAMPLE.replace("## Beta\n\nbeta body\n", "");
+    await service.embedNote(parseStructural("a.md", withoutBeta), "c2");
+    expect(engine.embedCalls).toEqual([]);
+    expect(repo.listByNote("a.md", engine.model).map((r) => r.chunk_text)).toEqual(["alpha body"]);
+  });
+
+  test("does not embed generated files and clears what was stored for them", async () => {
+    for (const path of ["projects/p/_index.md", "SCHEMA.md"]) {
+      repo.upsert({
+        note_path: path, chunk_id: "old", chunk_text: "x", start_line: 0, end_line: 0,
+        model: engine.model, dims: 4, vector: new Float32Array(4), content_hash: "h",
+      });
+      const res = await service.embedNote(parseStructural(path, SAMPLE), "c");
+      expect(res.chunks_total).toBe(0);
+      expect(repo.listByNote(path, engine.model)).toEqual([]);
+    }
+    expect(engine.embedCalls).toEqual([]);
+  });
+
   test("embedNote produces one chunk per section and stores all", async () => {
     const parsed = parseStructural("a.md", SAMPLE);
     const res = await service.embedNote(parsed, "corr-1");
