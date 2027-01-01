@@ -199,7 +199,15 @@ export const createNoteTool: ToolDef<Input, Output> = {
 
         upsertNode(ctx.db, input.path, parsed.title, engineHash);
 
-        const embed = await ctx.embedService.embedNote(parsed, correlationId);
+        // The note is on disk by now, so failing to embed it must not fail the
+        // call: the caller would send the note again. reindexNote below queues
+        // it to be embedded later.
+        const embed = await ctx.embedService
+          .embedNote(parsed, correlationId)
+          .catch((err: unknown) => {
+            console.error(`[create_note] embed failed for ${input.path}: ${(err as Error).message}`);
+            return null;
+          });
 
         // Delegate to the legacy indexer if one is wired in. Docker's
         // fsevents propagation through bind mounts is unreliable on
@@ -253,10 +261,10 @@ export const createNoteTool: ToolDef<Input, Output> = {
             level: s.level,
           })),
           edges_created: 0,
-          chunks_embedded: embed.chunks_embedded,
-          chunks_total: embed.chunks_total,
-          embed_ms: embed.embed_ms,
-          embedded: embed.chunks_embedded === embed.chunks_total,
+          chunks_embedded: embed?.chunks_embedded ?? 0,
+          chunks_total: embed?.chunks_total ?? 0,
+          embed_ms: embed?.embed_ms ?? 0,
+          embedded: embed !== null && embed.chunks_embedded === embed.chunks_total,
         };
         ctx.scheduleGraphRebuild();
         return result;

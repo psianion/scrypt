@@ -117,6 +117,25 @@ describe("create_note tool", () => {
     expect(nodes[0].label).toBe("Hello");
   });
 
+  test("a note that cannot be embedded is still saved, once, and findable by its words", async () => {
+    ctx.embedService = {
+      embedNote: async () => {
+        throw new Error("embedding server answered 400");
+      },
+    };
+    const input = {
+      path: "notes/hello.md",
+      content: SAMPLE,
+      client_tag: "tag-embed",
+      allow_nonstandard_path: true,
+    };
+    const res = await createNoteTool.handler(ctx, input, "corr-embed");
+    expect(res.embedded).toBe(false);
+    expect(readFileSync(join(vaultDir, "notes/hello.md"), "utf8")).toBe(SAMPLE);
+    expect(ctx.db.query("SELECT path FROM notes").all()).toEqual([{ path: "notes/hello.md" }]);
+    expect(await createNoteTool.handler(ctx, input, "corr-again")).toEqual(res);
+  });
+
   test("rejects paths that escape the vault", async () => {
     let caught: unknown = null;
     try {
