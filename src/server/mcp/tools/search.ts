@@ -11,7 +11,9 @@ import type { ToolDef } from "../types";
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 25;
 const MAX_QUERIES = 5;
-const PASSAGE_MAX_CHARS = 1500;
+// A chunk is at most about 350 words; only an unusually dense one (tables,
+// long links) is cut.
+const PASSAGE_MAX_CHARS = 3000;
 
 interface Input {
   query?: string;
@@ -119,7 +121,6 @@ export const searchTool: ToolDef<Input, Output> = {
           doc_type: input.doc_type,
           thread: input.thread,
           folder: input.folder,
-          skipGenerated: true,
         },
         engine: semantic ? ctx.engine : undefined,
         embeddings: semantic ? ctx.embeddings : undefined,

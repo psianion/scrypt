@@ -313,3 +313,15 @@ describe("hybridSearch ranking and filters", () => {
     expect(hits.map((h) => h.path)).toEqual(["near.md"]);
   });
 });
+
+describe("hybridSearch and generated files", () => {
+  test("project indexes and SCHEMA.md are never hits", async () => {
+    const db = new Database(":memory:");
+    initSchema(db);
+    seedNote(db, "projects/a/plan/real.md", "Real", "zebra");
+    seedNote(db, "projects/a/_index.md", "a", "zebra zebra");
+    seedNote(db, "SCHEMA.md", "Schema", "zebra zebra zebra");
+    const hits = await hybridSearch(db, { query: "zebra" });
+    expect(hits.map((h) => h.path)).toEqual(["projects/a/plan/real.md"]);
+  });
+});

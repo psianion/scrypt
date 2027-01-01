@@ -104,6 +104,17 @@ alpha body
     expect(r.outgoing_edges[0].target).toBe("other.md");
   });
 
+  test("search_notes leaves out generated indexes and the schema file", async () => {
+    let rowid = 100;
+    for (const path of ["projects/x/_index.md", "SCHEMA.md"]) {
+      db.query(`INSERT INTO notes (id, path, title, content_hash) VALUES (?, ?, 'gen', 'h')`).run(rowid, path);
+      db.query(`INSERT INTO notes_fts (rowid, title, content, path) VALUES (?, 'gen', 'alpha alpha', ?)`).run(rowid, path);
+      rowid++;
+    }
+    const r = await searchNotesTool.handler(ctx, { query: "alpha" }, "c");
+    expect(r.results.map((row) => row.path)).toEqual(["notes/hi.md"]);
+  });
+
   describe("get_note: part of a note", () => {
     // Body lines: 0 "## One", 1 "first", 2 "## Two", 3 "second", 4 "third", 5 "".
     beforeEach(() => {
