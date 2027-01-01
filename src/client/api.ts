@@ -2,6 +2,7 @@
 import type { Note, NoteMeta, NoteIncomingEdge, SearchResult, Task, LocalGraphNode, LocalGraphEdge, WsMessage } from "../shared/types";
 import { useEmbeddingProgress } from "./stores/embeddingProgress";
 import type { GraphResponse } from "../shared/graph-types";
+import type { UniverseResponse } from "../shared/universe-types";
 
 const BASE = "";
 
@@ -103,6 +104,8 @@ export const api = {
     local: (path: string, depth = 2) =>
       json<{ nodes: LocalGraphNode[]; edges: LocalGraphEdge[] }>(`/api/graph/${path}?depth=${depth}`),
   },
+
+  universe: () => json<UniverseResponse>("/api/universe"),
 
   backlinks: (path: string) => json<any[]>(`/api/backlinks/${path}`),
 
