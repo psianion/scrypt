@@ -91,8 +91,11 @@ export function AppContent() {
     // Single app-level WebSocket. connectWebSocket routes vault:embedding
     // frames into the embedding-progress store (driving ActivityStrip +
     // CodeMirror overlay + GraphView node pulses) and forwards all other
-    // frames to the caller.
-    connectWebSocket(() => {});
+    // frames to the caller. Every note change is followed by a "reindexed"
+    // frame, which is skipped so one change counts once.
+    connectWebSocket((msg) => {
+      if (msg.type !== "reindexed") useStore.getState().noteEvent(msg);
+    });
   }, []);
 
   return (

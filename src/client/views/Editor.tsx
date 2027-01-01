@@ -12,6 +12,10 @@ import "./editor/embedding-overlay.css";
 import { NoteContextPanel } from "../graph/NoteContextPanel";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
 import { ClashResolver } from "./ClashResolver";
+import { useToast } from "../ui/Toast";
+
+// CodeMirror holds text with "\n" line breaks, whatever the file uses.
+const lf = (text: string) => text.replace(/\r\n?/g, "\n");
 
 export function Editor() {
   const location = useLocation();
@@ -20,6 +24,13 @@ export function Editor() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentPathRef = useRef<string | null>(null);
   const [note, setNote] = useState<(Note & { backlinks: any[] }) | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // The text as last loaded from or saved to the server. The open document
+  // differs from it only while there are unsaved edits.
+  const savedContentRef = useRef<string | null>(null);
+  const lastNoteEvent = useStore((s) => s.lastNoteEvent);
+  const toast = useToast();
   const setCurrentNote = useStore((s) => s.setCurrentNote);
   const notPushed = useSyncStatus((s) => s.notPushed);
   const clashes = useSyncStatus((s) => s.clashes);
@@ -34,7 +45,14 @@ export function Editor() {
   const saveNote = useCallback(async () => {
     if (!viewRef.current || !notePath) return;
     const content = viewRef.current.state.doc.toString();
-    await api.notes.update(notePath, { content });
+    try {
+      await api.notes.update(notePath, { content });
+    } catch (err) {
+      setSaveError((err as Error).message);
+      return;
+    }
+    savedContentRef.current = content;
+    setSaveError(null);
     // Refresh local push-state immediately, and re-check the hub so the
     // SyncBar pull/clash counts and the in-note clash banner reflect the save
     // (F10). Hub check is best-effort and non-blocking.
@@ -44,11 +62,43 @@ export function Editor() {
 
   useEffect(() => {
     if (!notePath) return;
+    setLoadError(null);
+    setSaveError(null);
     api.notes.get(notePath).then((n) => {
+      savedContentRef.current = lf(n.content);
       setNote(n);
       setCurrentNote(n);
-    }).catch(() => {});
+    }).catch((err) => {
+      setNote(null);
+      setLoadError((err as Error).message);
+    });
   }, [notePath]);
+
+  // The open note changed on disk (another device, a sync pull, a tool writing to the vault).
+  // Take the new text unless there are unsaved edits here.
+  useEffect(() => {
+    if (!notePath || lastNoteEvent?.type !== "noteChanged" || lastNoteEvent.path !== notePath) return;
+    const isClean = () =>
+      viewRef.current !== null &&
+      saveTimerRef.current === null &&
+      viewRef.current.state.doc.toString() === savedContentRef.current;
+    if (!isClean()) return;
+    api.notes.get(notePath).then((n) => {
+      const view = viewRef.current;
+      if (!view || currentPathRef.current !== n.path || !isClean()) return;
+      const content = lf(n.content);
+      if (content === savedContentRef.current) return;
+      const { anchor, head } = view.state.selection.main;
+      savedContentRef.current = content;
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+        selection: {
+          anchor: Math.min(anchor, content.length),
+          head: Math.min(head, content.length),
+        },
+      });
+    }).catch(() => {});
+  }, [lastNoteEvent]);
 
   useEffect(() => {
     if (!editorRef.current || !note) return;
@@ -71,9 +121,14 @@ export function Editor() {
           },
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          // An outside change applied above sets the document to the saved
+          // text; only real edits need saving.
+          if (update.docChanged && update.state.doc.toString() !== savedContentRef.current) {
             if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-            saveTimerRef.current = setTimeout(saveNote, 2000);
+            saveTimerRef.current = setTimeout(() => {
+              saveTimerRef.current = null;
+              saveNote();
+            }, 2000);
           }
         }),
         embeddingOverlay(currentPathRef),
@@ -102,7 +157,12 @@ export function Editor() {
         if (editedPath) {
           void api.notes.update(editedPath, { content }).then(() => {
             void useSyncStatus.getState().refreshLocal();
-          }).catch(() => {});
+          }).catch((err) => {
+            toast.error(`Last edits to ${editedPath} were not saved`, {
+              message: (err as Error).message,
+              durationMs: 0,
+            });
+          });
         }
       }
       view.destroy();
@@ -124,8 +184,26 @@ export function Editor() {
     return <ClashResolver path={notePath} onDone={() => setResolving(false)} />;
   }
 
+  if (loadError) {
+    return (
+      <div data-testid="editor" className="flex flex-col flex-1 h-full overflow-hidden">
+        <div className="editor-clash-banner" role="alert">
+          Could not open {notePath}: {loadError}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div data-testid="editor" className="flex flex-col flex-1 h-full overflow-hidden">
+      {saveError && (
+        <div className="editor-clash-banner" role="alert">
+          Not saved: {saveError}. Your edits are only in this tab.
+          <button type="button" onClick={() => saveNote()}>
+            Retry
+          </button>
+        </div>
+      )}
       {isClash && (
         <div className="editor-clash-banner">
           ⚠ This note clashes with the hub.

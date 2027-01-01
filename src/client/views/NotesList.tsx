@@ -5,6 +5,7 @@ import type { NoteMeta } from "../../shared/types";
 import { Dropzone } from "../components/Dropzone";
 import { SyncDot } from "../components/SyncDot";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
+import { useStore } from "../store";
 
 type SortKey = "modified" | "created" | "title";
 
@@ -16,9 +17,11 @@ export function NotesList() {
   const notPushed = useSyncStatus((s) => s.notPushed);
   const clashes = useSyncStatus((s) => s.clashes);
 
+  const vaultRevision = useStore((s) => s.vaultRevision);
+
   useEffect(() => {
     api.notes.list().then(setNotes).catch(() => setNotes([]));
-  }, []);
+  }, [vaultRevision]);
 
   const filtered = useMemo(() => {
     let out = notes;

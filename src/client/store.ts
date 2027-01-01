@@ -1,6 +1,6 @@
 // src/client/store.ts
 import { create } from "zustand";
-import type { NoteMeta, Note, SearchResult, Task } from "../shared/types";
+import type { NoteMeta, Note, SearchResult, Task, WsMessage } from "../shared/types";
 
 interface Tab {
   path: string;
@@ -47,6 +47,12 @@ interface AppState {
   // Tags
   tags: { tag: string; count: number }[];
   setTags: (tags: { tag: string; count: number }[]) => void;
+
+  // Vault changes pushed by the server. `vaultRevision` goes up by one per
+  // changed note, so a view can list it as an effect dependency to refetch.
+  vaultRevision: number;
+  lastNoteEvent: WsMessage | null;
+  noteEvent: (msg: WsMessage) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -108,6 +114,11 @@ export const useStore = create<AppState>((set) => ({
 
   tasks: [],
   setTasks: (tasks) => set({ tasks }),
+
+  vaultRevision: 0,
+  lastNoteEvent: null,
+  noteEvent: (msg) =>
+    set((s) => ({ vaultRevision: s.vaultRevision + 1, lastNoteEvent: msg })),
 
   tags: [],
   setTags: (tags) => set({ tags }),

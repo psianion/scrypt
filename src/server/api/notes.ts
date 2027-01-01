@@ -6,6 +6,8 @@ import type { FileManager } from "../file-manager";
 import type { Indexer } from "../indexer";
 import { parseTier, type NoteIncomingEdge, type NoteMeta } from "../../shared/types";
 import { moveNoteHandler } from "./notes-move";
+import { slugify } from "../slugger";
+import { isDocType } from "../vocab/doc-types";
 
 interface NoteRow {
   path: string;
@@ -116,7 +118,41 @@ export function notesRoutes(
   });
 
   router.post("/api/notes", async (req) => {
-    const body = await req.json() as { path: string; content: string; tags?: string[] };
+    const body = await req.json() as {
+      path?: string;
+      title?: string;
+      content: string;
+      tags?: string[];
+      frontmatter?: Record<string, unknown>;
+    };
+
+    // No path: the UI's "New note" form and drag-and-drop send a title and
+    // frontmatter. File the note by its frontmatter, or in the inbox.
+    if (!body.path) {
+      const title = body.title?.trim();
+      if (!title) {
+        return Response.json({ error: "path or title is required" }, { status: 400 });
+      }
+      const given = body.frontmatter ?? {};
+      const project =
+        typeof given.project === "string" && given.project.trim()
+          ? slugify(given.project)
+          : "_inbox";
+      const doc_type = isDocType(given.doc_type) ? given.doc_type : "other";
+      const dir = `projects/${project}/${doc_type}`;
+      // 36 characters leaves room for a "-2" style suffix inside the
+      // 40-character slug limit of the projects/ layout.
+      const base = slugify(title).slice(0, 36).replace(/-+$/, "");
+      let slug = base;
+      for (let n = 2; (await fm.readRaw(`${dir}/${slug}.md`)) !== null; n++) {
+        slug = `${base}-${n}`;
+      }
+      const path = `${dir}/${slug}.md`;
+      await fm.writeNote(path, body.content ?? "", { ...given, title, project, doc_type, slug });
+      await indexer.reindexNote(path);
+      return Response.json({ path }, { status: 201 });
+    }
+
     if (!fm.isInsideVault(body.path)) {
       return Response.json({ error: "Invalid path" }, { status: 400 });
     }

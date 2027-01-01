@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
+import { useStore } from "../../src/client/store";
 import { BrowserRouter } from "react-router";
 import { NotesList } from "../../src/client/views/NotesList";
 
@@ -40,6 +41,25 @@ afterEach(() => {
 });
 
 describe("NotesList", () => {
+  test("loads the list again when a note changes in the vault", async () => {
+    let lists = 0;
+    globalThis.fetch = (async (url: string) => {
+      if (url.startsWith("/api/notes")) lists++;
+      return mockFetch(url);
+    }) as any;
+    render(
+      <BrowserRouter>
+        <NotesList />
+      </BrowserRouter>,
+    );
+    await screen.findByText("A Note");
+    const before = lists;
+    act(() => {
+      useStore.getState().noteEvent({ type: "noteCreated", path: "notes/c.md" });
+    });
+    await waitFor(() => expect(lists).toBe(before + 1));
+  });
+
   test("renders all notes with titles", async () => {
     render(
       <BrowserRouter>

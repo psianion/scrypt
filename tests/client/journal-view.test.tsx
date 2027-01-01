@@ -20,6 +20,8 @@ test("composer posts an entry and tasks render", async () => {
 
   const { getByTestId, getByText } = render(<JournalView />);
   await waitFor(() => getByText("hi"));
+  // Related notes link to the editor route, /note/<path>.
+  expect(getByText("poke").getAttribute("href")).toBe("/note/notes/poke.md");
   expect(getByText("3:00 PM")).toBeTruthy();
   expect(getByText("do laundry")).toBeTruthy();
 

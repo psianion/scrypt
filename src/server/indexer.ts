@@ -146,11 +146,21 @@ export class Indexer {
     }
 
     const tagsJson = JSON.stringify(note.tags ?? []);
+    // Where the note sits in the vault, from its frontmatter. Search filters
+    // and the sidebar read these columns. A value set only in the database
+    // (update_note_metadata) stays when the frontmatter does not name one.
+    const fmString = (key: string): string | null => {
+      const v = note.frontmatter[key];
+      return typeof v === "string" && v ? v : null;
+    };
+    const project = fmString("project");
+    const docType = fmString("doc_type");
+    const thread = fmString("thread");
     let noteId: number;
     if (existing) {
       this.db
         .query(
-          "UPDATE notes SET title = ?, content_hash = ?, created = ?, modified = ?, domain = ?, subdomain = ?, tags = ? WHERE id = ?"
+          "UPDATE notes SET title = ?, content_hash = ?, created = ?, modified = ?, domain = ?, subdomain = ?, tags = ?, project = COALESCE(?, project), doc_type = COALESCE(?, doc_type), thread = COALESCE(?, thread) WHERE id = ?"
         )
         .run(
           note.title,
@@ -160,6 +170,9 @@ export class Indexer {
           note.domain,
           note.subdomain,
           tagsJson,
+          project,
+          docType,
+          thread,
           existing.id,
         );
       noteId = existing.id;
@@ -167,7 +180,7 @@ export class Indexer {
     } else {
       this.db
         .query(
-          "INSERT INTO notes (path, title, content_hash, created, modified, domain, subdomain, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          "INSERT INTO notes (path, title, content_hash, created, modified, domain, subdomain, tags, project, doc_type, thread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .run(
           path,
@@ -178,6 +191,9 @@ export class Indexer {
           note.domain,
           note.subdomain,
           tagsJson,
+          project,
+          docType,
+          thread,
         );
       noteId = Number(
         (this.db.query("SELECT last_insert_rowid() as id").get() as any).id

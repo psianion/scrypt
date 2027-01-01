@@ -47,6 +47,27 @@ async function writeTestNote(path: string, content: string) {
 }
 
 describe("reindexNote", () => {
+  test("stores project, doc_type and thread from the frontmatter", async () => {
+    const path = "projects/garden/plan/beds.md";
+    mkdirSync(join(vaultPath, "projects/garden/plan"), { recursive: true });
+    await Bun.write(
+      join(vaultPath, path),
+      "---\ntitle: Beds\nproject: garden\ndoc_type: plan\nthread: spring\n---\nRaised beds.",
+    );
+    await indexer.reindexNote(path);
+    const row = () =>
+      db.query("SELECT project, doc_type, thread FROM notes WHERE path = ?").get(path) as Record<string, unknown>;
+    expect(row()).toEqual({ project: "garden", doc_type: "plan", thread: "spring" });
+
+    // An edit that drops a field from the frontmatter keeps the stored value.
+    await Bun.write(
+      join(vaultPath, path),
+      "---\ntitle: Beds\nproject: garden\ndoc_type: plan\n---\nRaised beds, edited.",
+    );
+    await indexer.reindexNote(path);
+    expect(row()).toEqual({ project: "garden", doc_type: "plan", thread: "spring" });
+  });
+
   test("inserts note record with path, title, content_hash", async () => {
     await writeTestNote("notes/a.md", "---\ntitle: Alpha\n---\nContent.");
     await indexer.reindexNote("notes/a.md");

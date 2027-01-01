@@ -63,6 +63,7 @@ export function Sidebar({ onNewNote }: SidebarProps = {}) {
   // `topLevelProjects` for the rules (housekeeping folders excluded, both
   // ingest-v3 `projects/<p>/...` and legacy `<top>/...` layouts supported).
   const projects = useMemo(() => topLevelProjects(notes), [notes]);
+  const vaultRevision = useStore((s) => s.vaultRevision);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +78,7 @@ export function Sidebar({ onNewNote }: SidebarProps = {}) {
     return () => {
       cancelled = true;
     };
-  }, [setNotes]);
+  }, [setNotes, vaultRevision]);
 
   function reload(): void {
     api.notes
