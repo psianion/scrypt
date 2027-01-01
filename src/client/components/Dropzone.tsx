@@ -4,9 +4,11 @@ import matter from "gray-matter";
 interface DropzoneProps {
   children: ReactNode;
   onFilesDropped?: (count: number, errors: string[]) => void;
+  /** Classes for the wrapping element. Without them it fills its parent's height. */
+  className?: string;
 }
 
-export function Dropzone({ children, onFilesDropped }: DropzoneProps) {
+export function Dropzone({ children, onFilesDropped, className = "h-full" }: DropzoneProps) {
   const [isOver, setIsOver] = useState(false);
 
   async function handleDrop(e: React.DragEvent) {
@@ -61,7 +63,7 @@ export function Dropzone({ children, onFilesDropped }: DropzoneProps) {
         if (e.currentTarget === e.target) setIsOver(false);
       }}
       onDrop={handleDrop}
-      className="relative h-full"
+      className={`relative ${className}`}
     >
       {children}
       {isOver && (

@@ -1,234 +1,196 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { api } from "../api";
-import { useGraphSnapshot } from "./useGraphSnapshot";
-import { createProjector, type ProjectorHandle } from "./projector";
-import type { IngestBlock, Note, NoteIncomingEdge } from "../../shared/types";
+import { useMemo } from "react";
+import { Link } from "react-router";
+import { daysSince, nearest, type Sky } from "../universe/sky";
+import type { NoteIncomingEdge } from "../../shared/types";
+import "./NoteContextPanel.css";
 
 interface Props {
   path: string;
-  /** Optional pre-fetched note. When provided, skip the /api/notes/:path
-   * fetch. Used by unit tests and by future callers that already have the
-   * full note record in hand. */
-  note?: (Note & Partial<{ backlinks: unknown[]; incoming_edges: NoteIncomingEdge[] }>) | null;
-  /** When true, reveal the debug-only ingest fields (source_hash, tokens,
-   * cost_usd, ingest_version) — spec §6.1.1 "never surfaced in primary UI". */
-  debug?: boolean;
+  /** The sky from GET /api/universe, or null while it is on its way. */
+  sky: Sky | null;
+  /** The edges that point at this note, as the note API reports them. */
+  incoming?: NoteIncomingEdge[];
 }
 
-type NoteWithContext = Note & {
-  backlinks: unknown[];
-  incoming_edges: NoteIncomingEdge[];
-};
+const WIDTH = 268;
+const HEIGHT = 150;
+// Room kept clear around the stars. The top is deeper because the note's
+// title is written above its star.
+const PAD = { top: 42, side: 18, bottom: 14 };
 
-export function NoteContextPanel({ path, note: noteProp, debug = false }: Props) {
-  const { snap } = useGraphSnapshot();
-  const [fetchedNote, setFetchedNote] = useState<NoteWithContext | null>(null);
-  const [noteError, setNoteError] = useState<Error | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
-  const [semExpanded, setSemExpanded] = useState(false);
-  const hostRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<ProjectorHandle | null>(null);
-  const navigate = useNavigate();
+const round = (n: number) => Math.round(n * 10) / 10;
 
-  // When a caller passes `note` directly, that's our source of truth; skip
-  // the network. Otherwise fetch as before.
-  const note: (Note & Partial<{ incoming_edges: NoteIncomingEdge[] }>) | null =
-    noteProp ?? fetchedNote;
-
-  useEffect(() => {
-    if (!path || noteProp !== undefined) return;
-    let cancelled = false;
-    setNoteError(null);
-    api.notes
-      .get(path)
-      .then((n) => {
-        if (cancelled) return;
-        setFetchedNote(n);
-        setNoteError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const e = err instanceof Error ? err : new Error(String(err));
-        console.warn("[note-context] load failed:", path, e.message);
-        setFetchedNote(null);
-        setNoteError(e);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, reloadTick, noteProp]);
-
-  const retryNote = () => setReloadTick((t) => t + 1);
-
-  useEffect(() => {
-    if (!snap || !hostRef.current || !path) return;
-    const host = hostRef.current;
-    try {
-      handleRef.current = createProjector(host, {
-        snap,
-        tierFilter: { connected: true, mentions: true, semantically_related: true },
-        visited: new Set(),
-        onNodeClick: (id) => navigate(`/note/${id}`),
-        onNodeVisited: () => {},
-        mode: { kind: "local", centerId: path, depthLimit: 1 },
-        width: 260,
-        height: 260,
-      });
-      // Pulse-highlight the active file's node in the mini-graph.
-      handleRef.current.focusNode(path);
-    } catch {
-      // Canvas cannot init (e.g. jsdom) — leave host empty; rest of panel still renders.
-    }
-    return () => {
-      handleRef.current?.destroy();
-      handleRef.current = null;
-    };
-  }, [snap, path, navigate]);
-
-  if (!path) return null;
-
-  const incoming = note?.incoming_edges ?? [];
-  const byTier = {
-    connected: incoming.filter((e) => e.tier === "connected"),
-    mentions: incoming.filter((e) => e.tier === "mentions"),
-    semantically_related: incoming.filter(
-      (e) => e.tier === "semantically_related",
-    ),
-  };
-
-  // When the caller provides `note` directly (tests / pre-fetched data), a
-  // snapshot isn't required — only fetched-mode needs both. Otherwise the
-  // provenance section never renders in unit tests.
-  const loading = noteProp === undefined && (!snap || !note);
-  const ingest: IngestBlock | null = (note?.ingest ?? null) as IngestBlock | null;
-
-  return (
-    <aside className="note-context">
-      <section className="note-context__graph">
-        <h4>Local graph</h4>
-        <div ref={hostRef} className="note-context__graph-host" />
-        <Link
-          to={`/graph?focus=${encodeURIComponent(path)}`}
-          className="note-context__open-global"
-          title="Open in graph"
-        >
-          ⤢
-        </Link>
-      </section>
-
-      {ingest ? <ProvenanceSection ingest={ingest} debug={debug} /> : null}
-
-      <section className="note-context__related">
-        <h4>Related</h4>
-        {noteError ? (
-          <div className="note-context__empty">
-            Failed to load note.{" "}
-            <button type="button" className="link-btn" onClick={retryNote}>
-              Retry
-            </button>
-          </div>
-        ) : loading ? (
-          <div className="note-context__empty">Loading…</div>
-        ) : byTier.connected.length +
-          byTier.mentions.length +
-          byTier.semantically_related.length ===
-        0 ? (
-          <div className="note-context__empty">No inbound relationships yet</div>
-        ) : (
-          <>
-            {byTier.connected.length > 0 && (
-              <div className="tier-group">
-                <h5>Connected</h5>
-                {byTier.connected.map((e) => (
-                  <div key={e.source + e.tier} className="tier-row">
-                    <Link to={`/note/${e.source}`}>{e.source}</Link>
-                    {e.reason && (
-                      <div className="tier-row__reason">{e.reason}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-            {byTier.mentions.length > 0 && (
-              <div className="tier-group">
-                <h5>Mentions</h5>
-                {byTier.mentions.map((e) => (
-                  <div key={e.source + e.tier} className="tier-row">
-                    <Link to={`/note/${e.source}`}>{e.source}</Link>
-                    {e.reason && (
-                      <div className="tier-row__reason">{e.reason}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-            {byTier.semantically_related.length > 0 && (
-              <div className="tier-group">
-                <h5
-                  onClick={() => setSemExpanded((x) => !x)}
-                  className="tier-group__toggle"
-                >
-                  Semantically related ({byTier.semantically_related.length}){" "}
-                  {semExpanded ? "▾" : "▸"}
-                </h5>
-                {semExpanded &&
-                  byTier.semantically_related.map((e) => (
-                    <div key={e.source + e.tier} className="tier-row">
-                      <Link to={`/note/${e.source}`}>{e.source}</Link>
-                      {e.reason && (
-                        <div className="tier-row__reason">{e.reason}</div>
-                      )}
-                    </div>
-                  ))}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-    </aside>
+/**
+ * Where the chart puts each star of the note's constellation, by star index.
+ * The stars are flattened onto the two axes along which they spread the
+ * most, then scaled by one factor and centred so that they fit the box.
+ */
+function layoutChart(sky: Sky, index: number): Map<number, { x: number; y: number }> {
+  const stars = sky.data.stars;
+  const group = stars[index]!.constellation;
+  // A note with no embedding yet belongs to no constellation and stands alone.
+  const members = group < 0 ? [index] : stars.flatMap((s, i) => (s.constellation === group ? [i] : []));
+  const [across, down] = (["x", "y", "z"] as const)
+    .map((axis) => {
+      const values = members.map((i) => stars[i]![axis]);
+      const min = Math.min(...values);
+      return { axis, min, span: Math.max(...values) - min };
+    })
+    .sort((a, b) => b.span - a.span);
+  const w = WIDTH - 2 * PAD.side;
+  const h = HEIGHT - PAD.top - PAD.bottom;
+  const scale = Math.min(w / (across.span || 1), down.span ? h / down.span : Infinity);
+  const left = PAD.side + (w - across.span * scale) / 2;
+  const top = PAD.top + (h - down.span * scale) / 2;
+  return new Map(
+    members.map((i) => [
+      i,
+      {
+        x: round(left + (stars[i]![across.axis] - across.min) * scale),
+        y: round(top + (stars[i]![down.axis] - down.min) * scale),
+      },
+    ]),
   );
 }
 
-// Field → surface mapping (§6.1.1). Always-on fields describe where the note
-// came from and when it was ingested; debug-only fields are useful for
-// dedup / cost reasoning but noisy in day-to-day navigation.
-function ProvenanceSection({
-  ingest,
-  debug,
-}: {
-  ingest: IngestBlock;
-  debug: boolean;
-}) {
-  const rows: Array<[string, string | number | null | undefined]> = [
-    ["Original filename", ingest.original_filename],
-    ["Original path", ingest.original_path],
-    ["Ingested at", ingest.ingested_at],
-    ["Source mtime", ingest.source_mtime],
-    ["Model", ingest.model],
-  ];
-  if (debug) {
-    rows.push(
-      ["Source hash", ingest.source_hash],
-      ["Source size", ingest.source_size],
-      ["Tokens", ingest.tokens],
-      ["Cost (USD)", ingest.cost_usd],
-      ["Ingest version", ingest.ingest_version],
+function SkyChart({ sky, index }: { sky: Sky; index: number }) {
+  const stars = sky.data.stars;
+  const star = stars[index]!;
+  const constellation = sky.data.constellations[star.constellation];
+  const points = useMemo(() => layoutChart(sky, index), [sky, index]);
+  const here = points.get(index)!;
+
+  const lines = (constellation?.edges ?? [])
+    .flatMap(([a, b]) => {
+      const p = points.get(a);
+      const q = points.get(b);
+      return p && q ? [`M${p.x} ${p.y}L${q.x} ${q.y}`] : [];
+    })
+    .join("");
+  // Links to notes outside this constellation are off the chart; the panel
+  // lists them under "Linked notes". Each curve bows a quarter of its length.
+  const curves = (sky.links[index] ?? [])
+    .flatMap((other) => {
+      const q = points.get(other);
+      if (!q) return [];
+      const cx = round((here.x + q.x) / 2 - (q.y - here.y) / 4);
+      const cy = round((here.y + q.y) / 2 + (q.x - here.x) / 4);
+      return [`M${here.x} ${here.y}Q${cx} ${cy} ${q.x} ${q.y}`];
+    })
+    .join("");
+  // The title is anchored to the side of the box its star is nearer, so that
+  // it stays inside.
+  const anchor = here.x < WIDTH / 3 ? "start" : here.x > (WIDTH * 2) / 3 ? "end" : "middle";
+
+  return (
+    <svg
+      role="img"
+      aria-label={
+        constellation ? `This note among the other ${constellation.name} notes` : "This note in the sky"
+      }
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      className="note-about-chart"
+    >
+      <path d={lines} className="note-about-lines" />
+      <g className="note-about-stars">
+        {[...points].map(([i, p]) =>
+          i === index ? null : <circle key={i} cx={p.x} cy={p.y} r={round(1.4 + stars[i]!.size * 0.6)} />,
+        )}
+      </g>
+      <circle cx={here.x} cy={here.y} r={3.6} className="note-about-here" />
+      <circle cx={here.x} cy={here.y} r={9} className="note-about-ring" />
+      <path d={curves} className="note-about-links" />
+      <text x={here.x} y={here.y - 22} textAnchor={anchor} className="note-about-title">
+        {star.title.length > 30 ? `${star.title.slice(0, 29)}…` : star.title}
+      </text>
+    </svg>
+  );
+}
+
+export function NoteContextPanel({ path, sky, incoming = [] }: Props) {
+  const index = sky?.index.get(path);
+  if (!sky || index === undefined) {
+    return (
+      <aside className="note-about" aria-label="About this note">
+        {sky && <p>This note is not in the sky yet.</p>}
+      </aside>
     );
   }
+
+  const stars = sky.data.stars;
+  const star = stars[index]!;
+  const constellation = sky.data.constellations[star.constellation];
+  const near = star.embedded ? nearest(sky, index) : [];
+
+  // The sky's links, joined with the edges the note API reports: an edge adds
+  // its reason, and a note the sky does not hold yet.
+  const linked = new Map<string, { title: string; project: string; reason?: string }>();
+  for (const other of sky.links[index] ?? []) {
+    const s = stars[other]!;
+    linked.set(s.path, { title: s.title, project: s.project });
+  }
+  for (const edge of incoming) {
+    const s = stars[sky.index.get(edge.source) ?? -1];
+    const known = linked.get(edge.source) ?? {
+      title: s?.title ?? edge.source.split("/").pop()!.replace(/\.md$/, ""),
+      project: s?.project ?? "",
+    };
+    linked.set(edge.source, { ...known, reason: edge.reason ?? known.reason });
+  }
+
+  const days = daysSince(star.modified);
+  const details = [
+    days === null ? null : days === 0 ? "Changed today." : `Changed ${days} ${days === 1 ? "day" : "days"} ago.`,
+    constellation ? `Part of ${constellation.name}.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <section className="note-context__provenance" data-testid="provenance">
-      <h4>Provenance</h4>
-      <dl className="provenance-grid">
-        {rows.map(([label, value]) =>
-          value == null || value === "" ? null : (
-            <div key={label} className="provenance-row">
-              <dt>{label}</dt>
-              <dd>{String(value)}</dd>
-            </div>
-          ),
-        )}
-      </dl>
-    </section>
+    <aside className="note-about" aria-label="About this note">
+      <h2 className="atlas-label">In the sky</h2>
+      <SkyChart sky={sky} index={index} />
+      <Link
+        to={`/graph?focus=${encodeURIComponent(path)}`}
+        className="atlas-press atlas-pill note-about-show"
+      >
+        Show in Universe
+      </Link>
+
+      {near.length > 0 && (
+        <>
+          <h3 className="atlas-label">Nearest by meaning</h3>
+          {near.map((other) => (
+            <Link key={other} to={`/note/${stars[other]!.path}`} className="atlas-press atlas-row">
+              <span className="atlas-row-name">{stars[other]!.title}</span>
+            </Link>
+          ))}
+        </>
+      )}
+
+      {linked.size > 0 && (
+        <>
+          <h3 className="atlas-label">Linked notes</h3>
+          {[...linked].map(([linkedPath, note]) => (
+            <Link
+              key={linkedPath}
+              to={`/note/${linkedPath}`}
+              title={note.reason}
+              className="atlas-press atlas-row"
+            >
+              <span className="atlas-row-name">{note.title}</span>
+              <span className="atlas-row-note">{note.project}</span>
+            </Link>
+          ))}
+        </>
+      )}
+
+      {details && (
+        <>
+          <h3 className="atlas-label">Details</h3>
+          <p>{details}</p>
+        </>
+      )}
+    </aside>
   );
 }

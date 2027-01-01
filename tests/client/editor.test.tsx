@@ -1,7 +1,8 @@
 // tests/client/editor.test.tsx
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { EditorView } from "@codemirror/view";
 import { Editor } from "../../src/client/views/Editor";
 import { useStore } from "../../src/client/store";
 
@@ -29,9 +30,9 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-function renderEditor() {
+function renderEditor(path = "notes/test.md") {
   return render(
-    <MemoryRouter initialEntries={["/note/notes/test.md"]}>
+    <MemoryRouter initialEntries={[`/note/${path}`]}>
       <Routes>
         <Route path="/note/*" element={<Editor />} />
       </Routes>
@@ -67,6 +68,72 @@ describe("Editor", () => {
     await waitFor(() => {
       expect(lastFetchMethod).toBe("PUT");
     });
+  });
+});
+
+describe("Editor header", () => {
+  /** Serves the note as the default mock does, and a sky that holds it. */
+  function installSky(embedded: boolean) {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/universe")) {
+        return new Response(JSON.stringify({
+          model: "test", galaxies: [], constellations: [], links: [],
+          stars: [{
+            path: "notes/test.md", title: "Test", project: "notes", doc_type: null,
+            constellation: -1, x: 0, y: 0, z: 0, size: 1, modified: null, embedded,
+          }],
+        }));
+      }
+      return __mockFetch(url, init);
+    }) as any;
+  }
+
+  test("shows project, doc type and slug for a note in the projects layout", () => {
+    renderEditor("projects/homelab/guide/restore-drill.md");
+    expect(screen.getByText("homelab / guide / restore-drill")).toBeDefined();
+  });
+
+  test("shows the plain path for a note outside the projects layout", () => {
+    renderEditor();
+    expect(screen.getByText("notes/test.md")).toBeDefined();
+  });
+
+  test("says Unsaved changes after typing and Saved after a save", async () => {
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-editor")).not.toBeNull();
+    });
+    expect(screen.getByText("Saved")).toBeDefined();
+
+    const view = EditorView.findFromDOM(
+      screen.getByTestId("editor").querySelector(".cm-editor") as HTMLElement,
+    )!;
+    act(() => view.dispatch({ changes: { from: 0, insert: "More. " } }));
+    expect(screen.getByText("Unsaved changes")).toBeDefined();
+
+    fireEvent.keyDown(document, { key: "s", metaKey: true });
+    expect(await screen.findByText("Saved")).toBeDefined();
+  });
+
+  test("says Embedded when the note's star has its embedding", async () => {
+    installSky(true);
+    renderEditor();
+    expect(await screen.findByText("Embedded")).toBeDefined();
+  });
+
+  test("says Waiting for embedding when the star has none yet", async () => {
+    installSky(false);
+    renderEditor();
+    expect(await screen.findByText("Waiting for embedding")).toBeDefined();
+  });
+
+  test("leaves the embedding state out when the note is not in the sky", async () => {
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-editor")).not.toBeNull();
+    });
+    expect(screen.queryByText("Embedded")).toBeNull();
+    expect(screen.queryByText("Waiting for embedding")).toBeNull();
   });
 });
 

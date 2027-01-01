@@ -82,13 +82,28 @@ describe("App Shell", () => {
     });
   });
 
-  test("tab bar shows open files", () => {
-    useStore.setState({
-      tabs: [{ path: "notes/test.md", title: "Test" }],
-      activeTab: "notes/test.md",
+  test("an open note sits between the tree and the panel about it", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input) === "/api/notes/a.md"
+        ? new Response(JSON.stringify({
+            path: "a.md", title: "A", content: "# A", tags: [], created: "", modified: "",
+            aliases: [], frontmatter: {}, backlinks: [],
+          }))
+        : mockFetch(input)) as any;
+    render(<MemoryRouter initialEntries={["/note/a.md"]}><AppContent /></MemoryRouter>);
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-editor")).not.toBeNull();
     });
-    render(<MemoryRouter initialEntries={["/journal"]}><AppContent /></MemoryRouter>);
-    expect(screen.getByText("Test")).toBeDefined();
+    const columns = [...screen.getByTestId("sidebar").parentElement!.children];
+    expect(columns.map((el) => el.tagName)).toEqual(["NAV", "MAIN", "ASIDE"]);
+    expect(columns[2]!.getAttribute("aria-label")).toBe("About this note");
+  });
+
+  test("the notes list has no panel beside it", () => {
+    render(<MemoryRouter initialEntries={["/notes"]}><AppContent /></MemoryRouter>);
+    const layout = screen.getByTestId("sidebar").parentElement!;
+    expect(layout.querySelector("aside")).toBeNull();
+    expect(within(layout).getByTestId("notes-list")).toBeDefined();
   });
 
   test("Cmd+K opens command palette", () => {

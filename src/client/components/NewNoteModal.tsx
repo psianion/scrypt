@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Modal } from "@/client/ui/Modal";
 import { Input } from "@/client/ui/Input";
 import { Button } from "@/client/ui/Button";
+import { DOC_TYPES } from "../../server/vocab/doc-types";
+import { useStore } from "../store";
+import { deriveProjectDocType } from "./FolderTree.helpers";
 import "./NewNoteModal.css";
 
 interface NewNoteModalProps {
@@ -18,12 +21,20 @@ interface NewNoteModalProps {
  */
 export function NewNoteModal({ open, onClose }: NewNoteModalProps) {
   const [title, setTitle] = useState("");
-  const [domain, setDomain] = useState("");
-  const [subdomain, setSubdomain] = useState("");
+  const [project, setProject] = useState("");
+  // "other" is also what the server files a note under when no kind is sent.
+  const [kind, setKind] = useState<string>("other");
   const [tagsInput, setTagsInput] = useState("");
   const [content, setContent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const notes = useStore((s) => s.notes);
+  // The projects that already hold notes. The inbox is left out: it is where
+  // a note goes when the field is empty.
+  const projects = useMemo(() => {
+    const names = notes.map((n) => n.project ?? deriveProjectDocType(n.path).project);
+    return [...new Set(names)].filter((p): p is string => !!p && p !== "_inbox").sort();
+  }, [notes]);
 
   const canSubmit = title.trim().length > 0;
 
@@ -34,8 +45,8 @@ export function NewNoteModal({ open, onClose }: NewNoteModalProps) {
       .map((t) => t.trim())
       .filter(Boolean);
     const frontmatter: Record<string, unknown> = {};
-    if (domain.trim()) frontmatter.domain = domain.trim();
-    if (subdomain.trim()) frontmatter.subdomain = subdomain.trim();
+    if (project.trim()) frontmatter.project = project.trim();
+    frontmatter.doc_type = kind;
     if (tags.length > 0) frontmatter.tags = tags;
 
     const res = await fetch("/api/notes", {
@@ -88,20 +99,33 @@ export function NewNoteModal({ open, onClose }: NewNoteModalProps) {
         </label>
         <div className="new-note-grid">
           <label className="new-note-field">
-            <span className="new-note-label">Domain</span>
+            <span className="new-note-label">Project</span>
             <Input
-              aria-label="domain"
-              value={domain}
-              onChange={(e) => setDomain(e.target.value)}
+              aria-label="project"
+              list="new-note-projects"
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
             />
+            <datalist id="new-note-projects">
+              {projects.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
           </label>
           <label className="new-note-field">
-            <span className="new-note-label">Subdomain</span>
-            <Input
-              aria-label="subdomain"
-              value={subdomain}
-              onChange={(e) => setSubdomain(e.target.value)}
-            />
+            <span className="new-note-label">Kind</span>
+            <select
+              aria-label="kind"
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              className="new-note-select"
+            >
+              {DOC_TYPES.map((dt) => (
+                <option key={dt} value={dt}>
+                  {dt}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <label className="new-note-field">

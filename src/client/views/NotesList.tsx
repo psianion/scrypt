@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link } from "react-router";
 import { api } from "../api";
 import type { NoteMeta } from "../../shared/types";
 import { Dropzone } from "../components/Dropzone";
 import { SyncDot } from "../components/SyncDot";
+import { deriveProjectDocType } from "../components/FolderTree.helpers";
 import { useSyncStatus, syncDotState } from "../stores/syncStatus";
 import { useStore } from "../store";
+import "./NotesList.css";
 
 type SortKey = "modified" | "created" | "title";
 
 export function NotesList() {
-  const navigate = useNavigate();
   const [notes, setNotes] = useState<NoteMeta[]>([]);
   const [sort, setSort] = useState<SortKey>("modified");
   const [tagFilter, setTagFilter] = useState("");
@@ -40,59 +41,53 @@ export function NotesList() {
   }, [notes, sort, tagFilter]);
 
   return (
-    <Dropzone>
-    <div data-testid="notes-list" className="p-4 h-full overflow-auto">
-      <div className="flex gap-3 items-center mb-4">
-        <input
-          placeholder="Filter by tag"
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="px-2 py-1 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)]"
-        />
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as SortKey)}
-          className="px-2 py-1 text-sm bg-[var(--surface)] border border-[var(--border)] rounded text-[var(--text)]"
-        >
-          <option value="modified">Modified</option>
-          <option value="created">Created</option>
-          <option value="title">Title</option>
-        </select>
-        <span className="text-[var(--text-muted)] text-xs ml-auto">
-          {filtered.length} notes
-        </span>
-      </div>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-[var(--text-muted)] uppercase text-xs">
-            <th className="py-1">Title</th>
-            <th className="py-1">Tags</th>
-            <th className="py-1">Modified</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filtered.map((n) => (
-            <tr
-              key={n.path}
-              data-testid="note-row"
-              onClick={() => navigate(`/note/${n.path}`)}
-              className="border-t border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
-            >
-              <td className="py-1.5 text-[var(--text)]">
-                  <SyncDot state={syncDotState(n.path, notPushed, clashes)} />
-                  {n.title}
-                </td>
-              <td className="py-1.5 text-[var(--text-muted)]">
-                {n.tags.map((t) => `#${t}`).join(" ")}
-              </td>
-              <td className="py-1.5 text-[var(--text-muted)]">
-                {n.modified?.slice(0, 10)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Dropzone className="notes-main">
+      <main data-testid="notes-list" className="notes-list">
+        <div className="notes-main-head">
+          <span>{filtered.length} notes</span>
+          <input
+            placeholder="Filter by tag"
+            aria-label="Filter by tag"
+            value={tagFilter}
+            onChange={(e) => setTagFilter(e.target.value)}
+            className="notes-list-field"
+          />
+          <select
+            aria-label="Sort by"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+            className="notes-list-field"
+          >
+            <option value="modified">Modified</option>
+            <option value="created">Created</option>
+            <option value="title">Title</option>
+          </select>
+        </div>
+        <div className="notes-list-rows">
+          {filtered.map((n) => {
+            const derived = deriveProjectDocType(n.path);
+            return (
+              <Link
+                key={n.path}
+                to={`/note/${n.path}`}
+                data-testid="note-row"
+                className="atlas-press atlas-row"
+              >
+                <SyncDot state={syncDotState(n.path, notPushed, clashes)} />
+                <span className="atlas-row-name">{n.title}</span>
+                <span className="atlas-row-note">
+                  {[n.project ?? derived.project, n.doc_type ?? derived.doc_type]
+                    .filter(Boolean)
+                    .join(" / ")}
+                </span>
+                <time className="atlas-row-note notes-list-date">
+                  {n.modified?.slice(0, 10)}
+                </time>
+              </Link>
+            );
+          })}
+        </div>
+      </main>
     </Dropzone>
   );
 }

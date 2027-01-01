@@ -111,14 +111,19 @@ const NOTES: FolderTreeNote[] = [
 describe("FolderTree render", () => {
   test("renders project → doc_type hierarchy", () => {
     render(<FolderTree notes={NOTES} />);
-    expect(screen.getByText("_inbox")).toBeDefined();
-    expect(screen.getByText("dbtmg")).toBeDefined();
+    expect(screen.getByText("Inbox")).toBeDefined();
+    // A project starts closed; pressing its row shows its doc types.
+    expect(screen.queryByText("plan")).toBeNull();
+    fireEvent.click(screen.getByText("dbtmg"));
     expect(screen.getByText("plan")).toBeDefined();
     expect(screen.getByText("spec")).toBeDefined();
+    fireEvent.click(screen.getByText("dbtmg"));
+    expect(screen.queryByText("plan")).toBeNull();
   });
 
   test("empty doc_type buckets are hidden by default", () => {
     render(<FolderTree notes={NOTES} />);
+    fireEvent.click(screen.getByText("dbtmg"));
     expect(screen.queryByText("architecture")).toBeNull();
     expect(screen.queryByText("sessionlog")).toBeNull();
   });
@@ -127,13 +132,23 @@ describe("FolderTree render", () => {
     const { container } = render(<FolderTree notes={NOTES} />);
     const firstProject = container.querySelector("[data-project]");
     expect(firstProject?.getAttribute("data-project")).toBe("_inbox");
-    expect(screen.getByText("_inbox").parentElement?.textContent).toMatch(/1/);
+    expect(screen.getByText("Inbox").parentElement?.textContent).toMatch(/1/);
+  });
+
+  test("opens the branch of the current note and marks its row", () => {
+    render(<FolderTree notes={NOTES} currentPath="/note/projects/dbtmg/plan/a.md" />);
+    expect(screen.getByText("A").closest("button")!.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText("dbtmg").closest("button")!.getAttribute("aria-expanded")).toBe("true");
+    // The other doc type of the project shows, still closed.
+    expect(screen.getByText("spec").closest("button")!.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("B")).toBeNull();
   });
 
   test("show-all-types toggle reveals empty buckets under each project", () => {
     const { rerender, container } = render(
       <FolderTree notes={NOTES} showAllTypes={false} />,
     );
+    fireEvent.click(screen.getByText("dbtmg"));
     expect(screen.queryByText("architecture")).toBeNull();
     rerender(<FolderTree notes={NOTES} showAllTypes={true} />);
     // Every DOC_TYPE should now have a row under each project.
@@ -150,7 +165,8 @@ describe("FolderTree render", () => {
         onNoteClick={(p) => clicks.push(p)}
       />,
     );
-    // Expand the "plan" doc_type under dbtmg.
+    // Expand dbtmg, then its "plan" doc_type.
+    fireEvent.click(screen.getByText("dbtmg"));
     const planRow = screen.getAllByText("plan")[0]!;
     fireEvent.click(planRow);
     // Click the note link.
@@ -171,7 +187,8 @@ describe("FolderTree render", () => {
     render(
       <FolderTree notes={notes} thread={{ project: "p", thread: "t1" }} />,
     );
-    // Expand "plan"
+    // Expand the project, then "plan"
+    fireEvent.click(screen.getByText("p"));
     fireEvent.click(screen.getByText("plan"));
     expect(screen.getByText("A")).toBeDefined();
     expect(screen.queryByText("B")).toBeNull();

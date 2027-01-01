@@ -1,7 +1,7 @@
 /* src/client/components/NewNoteModal.css
  * Layout-only styling for the create-note form. The Modal primitive supplies
  * card chrome (background, border, shadow, padding); these rules wire field
- * stacking, the two-up domain/subdomain grid, and the textarea token classes.
+ * stacking, the two-up project/kind grid, and the select and textarea classes.
  * Zero hard-coded hex — every colour reads from var(--*).
  */
 
@@ -22,12 +22,25 @@
 }
 
 .new-note-label {
-  font-family:    var(--font-mono);
-  font-size:      10px;
-  font-weight:    500;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color:          var(--text-subtle);
+  font-size: 13px;
+  color:     var(--text-muted);
+}
+
+/* Sized and coloured like the Input primitive beside it. */
+.new-note-select {
+  width:         100%;
+  height:        36px;
+  padding:       0 12px;
+  background:    var(--surface);
+  border:        1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color:         var(--text);
+  font-family:   var(--font-sans);
+  font-size:     13px;
+  outline:       none;
+}
+.new-note-select:focus {
+  border-color: var(--accent);
 }
 
 .new-note-grid {

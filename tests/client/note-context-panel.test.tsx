@@ -1,80 +1,126 @@
-import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { render, screen, cleanup } from "@testing-library/react";
+// tests/client/note-context-panel.test.tsx
+import { describe, test, expect, afterEach } from "bun:test";
+import { render, screen, cleanup, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { NoteContextPanel } from "../../src/client/graph/NoteContextPanel";
-import type { Note } from "../../src/shared/types";
+import { buildSky } from "../../src/client/universe/sky";
+import type { UniverseResponse, UniverseStar } from "../../src/shared/universe-types";
+import type { NoteIncomingEdge } from "../../src/shared/types";
 
-const __mockFetch = (async () =>
-  new Response(JSON.stringify(null), { status: 404 })) as any;
-beforeEach(() => {
-  globalThis.fetch = __mockFetch;
-});
+const DAY = 86_400_000;
+
+function star(path: string, title: string, project: string, x: number, more: Partial<UniverseStar> = {}): UniverseStar {
+  return {
+    path, title, project, doc_type: null, constellation: project === "garden" ? 0 : 1,
+    x, y: 0, z: 0, size: 1.2, modified: null, embedded: true, ...more,
+  };
+}
+
+// Three garden notes in one constellation, a kitchen note in another, and a
+// garden note that has no embedding yet. Compost links to Sourdough.
+function sampleSky(): UniverseResponse {
+  return {
+    model: "test",
+    galaxies: [
+      { project: "garden", x: -300, y: 0, z: 0, radius: 170, tilt: [0.5, 0.2], count: 4 },
+      { project: "kitchen", x: 300, y: 0, z: 0, radius: 170, tilt: [0.7, -0.3], count: 1 },
+    ],
+    constellations: [
+      { id: 0, project: "garden", name: "soil", x: -290, y: 0, z: 0, edges: [[0, 1], [1, 2]] },
+      { id: 1, project: "kitchen", name: "baking", x: 300, y: 0, z: 0, edges: [] },
+    ],
+    stars: [
+      star("garden/compost.md", "Compost", "garden", -310, {
+        modified: new Date(Date.now() - 3 * DAY - 60_000).toISOString(),
+      }),
+      star("garden/mulch.md", "Mulch", "garden", -290),
+      star("garden/worms.md", "Worm bin", "garden", -270),
+      star("kitchen/sourdough.md", "Sourdough", "kitchen", 300),
+      star("garden/seeds.md", "Seeds", "garden", -250, { constellation: -1, embedded: false }),
+    ],
+    links: [[0, 3]],
+  };
+}
 
 afterEach(() => cleanup());
 
-function wrap(ui: React.ReactNode) {
-  return <MemoryRouter>{ui}</MemoryRouter>;
+function renderPanel(path: string, incoming?: NoteIncomingEdge[]) {
+  render(
+    <MemoryRouter>
+      <NoteContextPanel path={path} sky={buildSky(sampleSky())} incoming={incoming} />
+    </MemoryRouter>,
+  );
+  return screen.getByLabelText("About this note");
 }
 
-describe("NoteContextPanel — provenance", () => {
-  const base: Note = {
-    path: "projects/p/plan/x.md",
-    title: "X",
-    tags: [],
-    created: "",
-    modified: "",
-    aliases: [],
-    domain: null,
-    subdomain: null,
-    identifierTags: [],
-    topicTags: [],
-    content: "",
-    frontmatter: {},
-    slug: "x",
-    project: "p",
-    doc_type: "plan",
-    ingest: {
-      original_filename: "old-name.md",
-      original_path: "/abs/old-name.md",
-      source_mtime: "2026-04-10T00:00:00Z",
-      ingested_at: "2026-04-22T00:00:00Z",
-      model: "claude-opus-4-7",
-      source_hash: "deadbeef",
-      source_size: 1024,
-      tokens: 500,
-      cost_usd: 0.002,
-      ingest_version: "v3",
-    },
-  };
+/** The text and target of every link in the panel, in order. */
+const links = (panel: HTMLElement) =>
+  within(panel).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
 
-  test("surfaces original filename + ingested_at + model", () => {
-    render(wrap(<NoteContextPanel path={base.path} note={base} />));
-    expect(screen.getByText("old-name.md")).toBeDefined();
-    expect(screen.getByText(/2026-04-22/)).toBeDefined();
-    expect(screen.getByText("claude-opus-4-7")).toBeDefined();
-    expect(screen.getByText("/abs/old-name.md")).toBeDefined();
-    expect(screen.getByText(/2026-04-10/)).toBeDefined();
+describe("NoteContextPanel", () => {
+  test("lists the nearest notes, then the linked ones with their project", () => {
+    const panel = renderPanel("garden/compost.md");
+    expect(within(panel).getByText("Nearest by meaning")).toBeDefined();
+    expect(within(panel).getByText("Linked notes")).toBeDefined();
+    expect(links(panel)).toEqual([
+      ["Show in Universe", "/graph?focus=garden%2Fcompost.md"],
+      ["Mulch", "/note/garden/mulch.md"],
+      ["Worm bin", "/note/garden/worms.md"],
+      ["Sourdough", "/note/kitchen/sourdough.md"],
+      ["Sourdoughkitchen", "/note/kitchen/sourdough.md"],
+    ]);
   });
 
-  test("does NOT surface source_hash / tokens / cost_usd without ?debug=1", () => {
-    render(wrap(<NoteContextPanel path={base.path} note={base} />));
-    expect(screen.queryByText("deadbeef")).toBeNull();
-    expect(screen.queryByText(/500 tokens/)).toBeNull();
-    expect(screen.queryByText(/\$0\.002/)).toBeNull();
-    expect(screen.queryByText("v3")).toBeNull();
+  test("adds the notes that point at this one, with the reason of each", () => {
+    const panel = renderPanel("garden/compost.md", [
+      { source: "garden/worms.md", target: "garden/compost.md", tier: "mentions", reason: "feeds the heap" },
+      { source: "kitchen/sourdough.md", target: "garden/compost.md", tier: "connected", reason: null },
+    ]);
+    expect(links(panel).slice(4)).toEqual([
+      ["Sourdoughkitchen", "/note/kitchen/sourdough.md"],
+      ["Worm bingarden", "/note/garden/worms.md"],
+    ]);
+    expect(within(panel).getByTitle("feeds the heap").getAttribute("href")).toBe("/note/garden/worms.md");
   });
 
-  test("surfaces debug fields when debug=true prop is set", () => {
-    render(wrap(<NoteContextPanel path={base.path} note={base} debug />));
-    expect(screen.getByText("deadbeef")).toBeDefined();
-    expect(screen.getByText(/500/)).toBeDefined();
-    expect(screen.getByText(/0\.002/)).toBeDefined();
+  test("draws the note's constellation with the note named in it", () => {
+    const panel = renderPanel("garden/compost.md");
+    const chart = within(panel).getByRole("img");
+    expect(chart.getAttribute("aria-label")).toBe("This note among the other soil notes");
+    expect(chart.querySelector("text")!.textContent).toBe("Compost");
+    // One disc for each of the two other notes, and a disc and a ring for this one.
+    expect(chart.querySelectorAll("circle").length).toBe(4);
+    // The constellation's two lines, and no curve: the linked note is in another constellation.
+    expect(chart.querySelector(".note-about-lines")!.getAttribute("d")!.match(/M/g)!.length).toBe(2);
+    expect(chart.querySelector(".note-about-links")!.getAttribute("d")).toBe("");
   });
 
-  test("hides provenance section when note has no ingest block", () => {
-    const without = { ...base, ingest: null };
-    render(wrap(<NoteContextPanel path={base.path} note={without} />));
-    expect(screen.queryByText(/provenance/i)).toBeNull();
-    expect(screen.queryByText("old-name.md")).toBeNull();
+  test("says when the note changed and which constellation it is part of", () => {
+    const panel = renderPanel("garden/compost.md");
+    expect(within(panel).getByText("Changed 3 days ago. Part of soil.")).toBeDefined();
+  });
+
+  test("leaves out what is unknown about a note with no embedding", () => {
+    const panel = renderPanel("garden/seeds.md");
+    expect(within(panel).getByRole("img").getAttribute("aria-label")).toBe("This note in the sky");
+    expect(within(panel).queryByText("Nearest by meaning")).toBeNull();
+    expect(within(panel).queryByText("Linked notes")).toBeNull();
+    expect(within(panel).queryByText("Details")).toBeNull();
+  });
+
+  test("says so when the note is not in the sky yet", () => {
+    const panel = renderPanel("garden/new.md");
+    expect(panel.textContent).toBe("This note is not in the sky yet.");
+    expect(within(panel).queryByRole("img")).toBeNull();
+    expect(within(panel).queryByRole("link")).toBeNull();
+  });
+
+  test("shows nothing while the sky is on its way", () => {
+    render(
+      <MemoryRouter>
+        <NoteContextPanel path="garden/compost.md" sky={null} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("About this note").textContent).toBe("");
   });
 });
