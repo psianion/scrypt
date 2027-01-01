@@ -58,8 +58,33 @@ function hydrate(r: RawRow): ChunkEmbeddingRow {
   return { ...r, vector: fromBlob(r.vector, r.dims) };
 }
 
+// Every search scores the query against all vectors of a model. Reading and
+// decoding them from SQLite costs more than the scoring, so the decoded rows
+// are kept per database until something is written to it.
+interface ScanCache {
+  model: string;
+  stamp: string;
+  rows: ChunkEmbeddingRow[];
+}
+const scanCaches = new WeakMap<Database, ScanCache>();
+
 export class ChunkEmbeddingsRepo {
   constructor(private db: Database) {}
+
+  /**
+   * Changes whenever the database is written: data_version moves on a commit
+   * from another connection (the embed worker), total_changes on a write
+   * from this one.
+   */
+  private writeStamp(): string {
+    const dv = this.db
+      .query<{ data_version: number }, []>("PRAGMA data_version")
+      .get()!.data_version;
+    const tc = this.db
+      .query<{ n: number }, []>("SELECT total_changes() AS n")
+      .get()!.n;
+    return `${dv}:${tc}`;
+  }
 
   upsert(c: ChunkEmbeddingInput): void {
     this.db
@@ -147,13 +172,21 @@ export class ChunkEmbeddingsRepo {
     tx();
   }
 
+  /** All rows for a model. The array is shared between calls: do not change it. */
   scanAll(model: string): ChunkEmbeddingRow[] {
+    const stamp = this.writeStamp();
+    const cached = scanCaches.get(this.db);
+    if (cached && cached.model === model && cached.stamp === stamp) {
+      return cached.rows;
+    }
     const rows = this.db
       .query<RawRow, [string]>(
         `SELECT * FROM note_chunk_embeddings WHERE model = ?`,
       )
-      .all(model);
-    return rows.map(hydrate);
+      .all(model)
+      .map(hydrate);
+    scanCaches.set(this.db, { model, stamp, rows });
+    return rows;
   }
 
   countByModel(model: string): number {

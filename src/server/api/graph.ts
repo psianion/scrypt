@@ -118,11 +118,13 @@ export function graphRoutes(
     const limitRaw = url.searchParams.get("limit");
     const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) | 0)) : 30;
     const focus = url.searchParams.get("focus");
-    // ingest-v3 filters: post-filter hits by project / doc_type / thread so
-    // search results match the sidebar's project-first layout.
-    const projectFilter = url.searchParams.get("project");
-    const docTypeFilter = url.searchParams.get("doc_type");
-    const threadFilter = url.searchParams.get("thread");
+    // ingest-v3 filters: narrow by project / doc_type / thread so search
+    // results match the sidebar's project-first layout.
+    const filter = {
+      project: url.searchParams.get("project"),
+      doc_type: url.searchParams.get("doc_type"),
+      thread: url.searchParams.get("thread"),
+    };
     let snapshot = null;
     if (focus) {
       try {
@@ -136,38 +138,12 @@ export function graphRoutes(
         query: q,
         limit,
         focus,
+        filter,
         snapshot,
         engine,
         embeddings,
       });
-      let filtered = hits;
-      if (projectFilter || docTypeFilter || threadFilter) {
-        const meta = db
-          .query<
-            {
-              path: string;
-              project: string | null;
-              doc_type: string | null;
-              thread: string | null;
-            },
-            []
-          >(
-            `SELECT path, project, doc_type, thread FROM notes`,
-          )
-          .all();
-        const byPath = new Map(meta.map((m) => [m.path, m]));
-        filtered = hits.filter((h) => {
-          const hitPath = (h as { path?: string }).path;
-          if (!hitPath) return false;
-          const row = byPath.get(hitPath);
-          if (!row) return false;
-          if (projectFilter && row.project !== projectFilter) return false;
-          if (docTypeFilter && row.doc_type !== docTypeFilter) return false;
-          if (threadFilter && row.thread !== threadFilter) return false;
-          return true;
-        });
-      }
-      return Response.json({ hits: filtered });
+      return Response.json({ hits });
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       return Response.json(

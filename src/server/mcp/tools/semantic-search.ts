@@ -4,6 +4,8 @@ import { searchChunks, groupByNote } from "../../embeddings/search";
 import type { ToolDef, ToolContext } from "../types";
 import { DOC_TYPES, type DocType } from "../../vocab/doc-types";
 import { formatEntryDateTime } from "../../../shared/date";
+import { filteredPaths } from "../../note-filter";
+import { semanticFloor } from "../../embeddings/relevance";
 
 interface Input {
   query: string;
@@ -98,7 +100,7 @@ export const semanticSearchTool: ToolDef<Input, Output> = {
       );
     }
     const limit = input.limit ?? 20;
-    const minScore = input.min_score ?? 0.3;
+    const minScore = input.min_score ?? semanticFloor(0.3);
     let vectors: Float32Array[];
     try {
       vectors = await ctx.engine.embedBatch([input.query], "query");
@@ -108,19 +110,24 @@ export const semanticSearchTool: ToolDef<Input, Output> = {
         `embedding model failed: ${err}`,
       );
     }
-    const rows = ctx.embeddings.scanAll(ctx.engine.model);
+    // Filters come first, so a filtered search still returns up to `limit`.
+    const allowed = filteredPaths(ctx.db, {
+      project: input.project,
+      doc_type: input.doc_type,
+      thread: input.thread,
+      folder: input.folder,
+    });
+    const all = ctx.embeddings.scanAll(ctx.engine.model);
+    const rows = allowed ? all.filter((r) => allowed.has(r.note_path)) : all;
     const hits = searchChunks(vectors[0], rows, {
       limit: limit * 5,
       minScore,
     });
-    let grouped = groupByNote(hits, limit);
-    if (input.folder) {
-      grouped = grouped.filter((g) => g.note_path.startsWith(input.folder!));
-    }
+    const grouped = groupByNote(hits, limit);
 
-    // ingest-v3: join against notes so we can expose project/doc_type/thread
-    // and apply those as filters post-hoc. We only look up the paths that made
-    // it into `grouped` to keep this cheap.
+    // ingest-v3: join against notes so we can expose project/doc_type/thread.
+    // We only look up the paths that made it into `grouped` to keep this
+    // cheap.
     const paths = grouped.map((g) => g.note_path);
     const metaByPath = new Map<string, NoteMeta>();
     if (paths.length > 0) {
@@ -135,16 +142,8 @@ export const semanticSearchTool: ToolDef<Input, Output> = {
       for (const m of metas) metaByPath.set(m.path, m);
     }
 
-    const filtered = grouped.filter((g) => {
-      const m = metaByPath.get(g.note_path);
-      if (input.project && m?.project !== input.project) return false;
-      if (input.doc_type && m?.doc_type !== input.doc_type) return false;
-      if (input.thread && m?.thread !== input.thread) return false;
-      return true;
-    });
-
     return {
-      results: filtered.map((g) => {
+      results: grouped.map((g) => {
         const m = metaByPath.get(g.note_path);
         const result: SearchResult = {
           path: g.note_path,

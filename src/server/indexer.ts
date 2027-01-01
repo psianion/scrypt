@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { join, dirname, posix } from "node:path";
 import type { FileManager } from "./file-manager";
-import { ftsMatch } from "./fts-query";
+import { ftsMatch, NOTES_FTS_RANK } from "./fts-query";
 import {
   parseFrontmatter,
   extractTags,
@@ -372,7 +372,7 @@ export class Indexer {
          FROM notes_fts
          JOIN notes n ON n.id = notes_fts.rowid
          WHERE notes_fts MATCH ?
-         ORDER BY notes_fts.rank
+         ORDER BY ${NOTES_FTS_RANK}
          LIMIT 50`
     );
     const rows = ftsMatch(

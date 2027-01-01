@@ -1,6 +1,9 @@
 // tests/server/embeddings/chunks-repo.test.ts
 import { test, expect, beforeEach, describe } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { applyWave8Migration } from "../../../src/server/migrations/wave8";
 import { ChunkEmbeddingsRepo } from "../../../src/server/embeddings/chunks-repo";
 
@@ -155,5 +158,68 @@ describe("ChunkEmbeddingsRepo", () => {
     });
     expect(repo.countByModel("m1")).toBe(1);
     expect(repo.countByModel("nope")).toBe(0);
+  });
+});
+
+describe("ChunkEmbeddingsRepo.scanAll cache", () => {
+  const chunk = (note_path: string) => ({
+    note_path,
+    chunk_id: "c",
+    chunk_text: "x",
+    start_line: 0,
+    end_line: 0,
+    model: "m",
+    dims: 384,
+    vector: unitVec(1),
+    content_hash: "h",
+  });
+
+  test("reuses the decoded rows until the database is written", () => {
+    const db = new Database(":memory:");
+    applyWave8Migration(db);
+    const repo = new ChunkEmbeddingsRepo(db);
+    repo.upsert(chunk("a.md"));
+
+    const first = repo.scanAll("m");
+    expect(repo.scanAll("m")).toBe(first);
+
+    repo.upsert(chunk("b.md"));
+    const second = repo.scanAll("m");
+    expect(second).not.toBe(first);
+    expect(second.map((r) => r.note_path).sort()).toEqual(["a.md", "b.md"]);
+  });
+
+  test("two repos on one database share the rows", () => {
+    const db = new Database(":memory:");
+    applyWave8Migration(db);
+    new ChunkEmbeddingsRepo(db).upsert(chunk("a.md"));
+    expect(new ChunkEmbeddingsRepo(db).scanAll("m")).toBe(
+      new ChunkEmbeddingsRepo(db).scanAll("m"),
+    );
+  });
+
+  test("sees a write made through another connection", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chunks-repo-"));
+    const file = join(dir, "test.db");
+    const reader = new Database(file);
+    reader.run("PRAGMA journal_mode = WAL");
+    applyWave8Migration(reader);
+    const writer = new Database(file);
+    try {
+      const repo = new ChunkEmbeddingsRepo(reader);
+      new ChunkEmbeddingsRepo(writer).upsert(chunk("a.md"));
+      expect(repo.scanAll("m").length).toBe(1);
+
+      new ChunkEmbeddingsRepo(writer).upsert(chunk("b.md"));
+      expect(repo.scanAll("m").length).toBe(2);
+    } finally {
+      writer.close();
+      reader.close();
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      } catch {
+        /* Windows releases the WAL files a moment after close */
+      }
+    }
   });
 });
