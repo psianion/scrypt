@@ -132,6 +132,7 @@ export function graphRoutes(
       doc_type: url.searchParams.get("doc_type"),
       thread: url.searchParams.get("thread"),
     };
+    const passages = url.searchParams.get("passages") === "1";
     let snapshot = null;
     if (focus) {
       try {
@@ -146,11 +147,27 @@ export function graphRoutes(
         limit,
         focus,
         filter,
+        passages,
         snapshot,
         engine,
         embeddings,
       });
-      return Response.json({ hits });
+      if (!passages) return Response.json({ hits });
+      // The search screen shows where each note is filed next to its passage.
+      const filed = db.query<
+        { project: string | null; doc_type: string | null },
+        [string]
+      >(`SELECT project, doc_type FROM notes WHERE path = ?`);
+      return Response.json({
+        hits: hits.map((hit) => {
+          const row = filed.get(hit.path);
+          return {
+            ...hit,
+            project: row?.project ?? null,
+            doc_type: row?.doc_type ?? null,
+          };
+        }),
+      });
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       return Response.json(
