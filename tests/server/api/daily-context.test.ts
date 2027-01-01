@@ -154,6 +154,12 @@ describe("GET /api/daily_context", () => {
     expect(paths).not.toContain("notes/stale.md");
   });
 
+  test("recent_notes includes a new note that carries no timestamp", async () => {
+    await env.writeNote("projects/demo/other/plain.md", "---\ntitle: Plain\n---\n\nNo dates here.");
+    const data = await (await fetch(`${env.baseUrl}/api/daily-context`)).json();
+    expect(data.recent_notes.map((n: any) => n.path)).toContain("projects/demo/other/plain.md");
+  });
+
   test("recent_notes is capped at 20", async () => {
     const res = await fetch(`${env.baseUrl}/api/daily_context`);
     const data = await res.json();
