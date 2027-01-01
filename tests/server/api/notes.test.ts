@@ -174,3 +174,34 @@ describe("DELETE /api/notes/*path", () => {
     expect(check.status).toBe(404);
   });
 });
+
+describe("paths outside the vault", () => {
+  // The router decodes %2F after matching, so an encoded "../" reaches the
+  // handler as a real parent-directory path.
+  const escape = "..%2F..%2Fescaped.md";
+
+  test("GET does not read outside the vault", async () => {
+    const res = await fetch(`${env.baseUrl}/api/notes/${escape}`);
+    expect(res.status).toBe(404);
+  });
+
+  test("POST rejects a path outside the vault", async () => {
+    const res = await fetch(`${env.baseUrl}/api/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "../escaped.md", content: "x" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("PUT and DELETE answer 404 for a path outside the vault", async () => {
+    const put = await fetch(`${env.baseUrl}/api/notes/${escape}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "x" }),
+    });
+    expect(put.status).toBe(404);
+    const del = await fetch(`${env.baseUrl}/api/notes/${escape}`, { method: "DELETE" });
+    expect(del.status).toBe(404);
+  });
+});
