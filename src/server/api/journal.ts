@@ -22,6 +22,7 @@ import {
   type JournalDoc,
 } from "../journal/doc";
 import { buildRelated } from "../journal/related";
+import { Idempotency } from "../mcp/idempotency";
 
 // Frontmatter stamped onto every journal file. `doc_type: "journal"` lets
 // semantic_search filter journal hits even though journal files live outside
@@ -42,6 +43,17 @@ export function journalRoutes(
   engine?: EngineLike,
   embeddings?: ChunkEmbeddingsRepo,
 ): void {
+  const idempotency = new Idempotency(db);
+
+  // Saving reads the day file, changes it and writes it back, so saves run one at a time: two at
+  // once would each write back a file without the other's change.
+  let lastSave: Promise<unknown> = Promise.resolve();
+  function save<T>(change: () => Promise<T>): Promise<T> {
+    const run = lastSave.then(change);
+    lastSave = run.catch(() => {});
+    return run;
+  }
+
   const relPath = (date: string) => `journal/${date}.md`;
 
   async function loadDoc(date: string): Promise<JournalDoc> {
@@ -123,11 +135,20 @@ export function journalRoutes(
 
   router.post("/api/journal/:date/entries", async (req, p) => {
     if (!isValidDayKey(p.date)) return badDate();
-    const { body } = (await req.json()) as { body?: string };
+    const { body, client_tag } = (await req.json()) as { body?: string; client_tag?: string };
     if (!body || !body.trim())
       return Response.json({ error: "body required" }, { status: 400 });
-    const doc = appendEntry(await loadDoc(p.date), nowIso(), body);
-    await persist(doc);
+    const append = async () => {
+      const id = nowIso();
+      await persist(appendEntry(await loadDoc(p.date), id, body));
+      return { id };
+    };
+    // An entry resent for the same day (same client_tag) is not written twice.
+    await save(() =>
+      client_tag
+        ? idempotency.runCached("journal_entry", `journal:${p.date}:${client_tag}`, append)
+        : append(),
+    );
     return Response.json(await dayBundle(p.date));
   });
 
@@ -136,15 +157,13 @@ export function journalRoutes(
     const { body } = (await req.json()) as { body?: string };
     if (!body || !body.trim())
       return Response.json({ error: "body required" }, { status: 400 });
-    const doc = editEntry(await loadDoc(p.date), p.id, body);
-    await persist(doc);
+    await save(async () => persist(editEntry(await loadDoc(p.date), p.id, body)));
     return Response.json(await dayBundle(p.date));
   });
 
   router.delete("/api/journal/:date/entries/:id", async (_req, p) => {
     if (!isValidDayKey(p.date)) return badDate();
-    const doc = deleteEntry(await loadDoc(p.date), p.id);
-    await persist(doc);
+    await save(async () => persist(deleteEntry(await loadDoc(p.date), p.id)));
     return Response.json(await dayBundle(p.date));
   });
 }
