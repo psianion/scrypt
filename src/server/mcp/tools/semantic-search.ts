@@ -101,7 +101,7 @@ export const semanticSearchTool: ToolDef<Input, Output> = {
     const minScore = input.min_score ?? 0.3;
     let vectors: Float32Array[];
     try {
-      vectors = await ctx.engine.embedBatch([input.query]);
+      vectors = await ctx.engine.embedBatch([input.query], "query");
     } catch (err) {
       throw new McpError(
         MCP_ERROR.EMBED_UNAVAILABLE,

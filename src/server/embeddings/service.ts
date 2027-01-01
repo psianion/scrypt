@@ -14,10 +14,13 @@ import type { ChunkEmbeddingsRepo } from "./chunks-repo";
 import type { ProgressBus } from "./progress";
 import type { ParsedStructural } from "../indexer/structural-parse";
 
+/** What a text is being embedded as. Some models embed search queries differently from the notes they search. */
+export type EmbedKind = "document" | "query";
+
 export interface EngineLike {
   model: string;
   batchSize: number;
-  embedBatch(texts: string[]): Promise<Float32Array[]>;
+  embedBatch(texts: string[], kind?: EmbedKind): Promise<Float32Array[]>;
   prewarm?(): Promise<void>;
 }
 

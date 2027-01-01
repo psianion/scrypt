@@ -41,7 +41,7 @@ export function searchRoutes(
 
     if (engine && embeddings) {
       try {
-        const vectors = await engine.embedBatch([q]);
+        const vectors = await engine.embedBatch([q], "query");
         const rows = embeddings.scanAll(engine.model);
         const hits = searchChunks(vectors[0]!, rows, { limit: 80, minScore: 0.45 });
         const grouped = groupByNote(hits, 20);

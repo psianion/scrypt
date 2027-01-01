@@ -73,7 +73,7 @@ async function semanticRanks(
   const out = new Map<string, number>();
   let vectors: Float32Array[];
   try {
-    vectors = await engine.embedBatch([query]);
+    vectors = await engine.embedBatch([query], "query");
   } catch {
     return out;
   }
