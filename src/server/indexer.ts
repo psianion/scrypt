@@ -322,6 +322,7 @@ export class Indexer {
     // hashes so both passes run); UNIQUE(source,target,tier) + INSERT OR
     // IGNORE keep it idempotent.
     this.linkReferenceEdges(note.path, note.content);
+    if (!existing) await this.relinkMentions(note.path, note.title ?? "");
 
     // Phase 9: a sync pull / file-watch / create_note reindex of a note
     // under projects/<project>/ refreshes that project's _index.md (C6).
@@ -576,7 +577,22 @@ export class Indexer {
       // E.g. source=projects/p/spec/a.md + target=../plan/c.md → projects/p/plan/c.md
       // Only accepted if a note row actually EXISTS at that path (no false edges).
       let resolved: string | null = null;
-      if (t.raw && !t.raw.includes(" ")) {
+      // The app's own address of a note, /note/<vault path>, as copied from
+      // the address bar.
+      const own = /^\/note\/(.+)$/.exec(t.raw);
+      if (own) {
+        let candidate = own[1]!;
+        try {
+          candidate = decodeURIComponent(candidate);
+        } catch {
+          // not percent-encoded; use it as written
+        }
+        const exists = this.db
+          .query("SELECT 1 FROM notes WHERE path = ?")
+          .get(candidate) as 1 | null;
+        if (exists) resolved = candidate;
+      }
+      if (!resolved && t.raw && !t.raw.includes(" ")) {
         const candidate = posix.normalize(
           join(dirname(sourcePath), t.raw).replace(/\\/g, "/"),
         ).replace(/^\.\//, "");
@@ -591,6 +607,33 @@ export class Indexer {
       if (seenTargets.has(resolved)) continue;
       seenTargets.add(resolved);
       insert.run(sourcePath, resolved, t.reason, now);
+    }
+  }
+
+  /**
+   * A link can be written before the note it points at exists. When that note
+   * arrives, the notes that mention its title or file name get their links
+   * resolved again.
+   */
+  private async relinkMentions(path: string, title: string): Promise<void> {
+    const quote = (text: string) => `"${text.replaceAll('"', '""')}"`;
+    const slug = path.split("/").pop()!.replace(/\.md$/i, "");
+    const phrases = [title.trim(), slug].filter(Boolean).map(quote).join(" OR ");
+    let sources: { path: string }[];
+    try {
+      sources = this.db
+        .query<{ path: string }, [string, string]>(
+          `SELECT n.path FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
+            WHERE notes_fts MATCH ? AND n.path != ? LIMIT 50`,
+        )
+        .all(phrases, path);
+    } catch {
+      return; // a title the keyword index cannot search for; nothing to relink
+    }
+    for (const s of sources) {
+      const source = await this.fm.readNote(s.path);
+      if (this.disposed) return;
+      if (source) this.linkReferenceEdges(s.path, source.content);
     }
   }
 

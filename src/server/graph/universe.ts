@@ -264,14 +264,22 @@ export function layoutUniverse(
     const slot = placed.indexOf(plan);
     if (plans.length === 1) return [0, 0, 0];
     if (slot >= 0 && placed.length === plans.length && spread > 0 && Number.isFinite(spread)) {
-      return [spots[slot]![0]! * spread, spots[slot]![1]! * spread, spots[slot]![2]! * spread];
+      // The two widest directions span the floor the galaxies are laid on.
+      return [spots[slot]![0]! * spread, 0, spots[slot]![1]! * spread];
     }
     // Nothing to go by (a project without embeddings, or identical ones): a plain ring.
     const a = (index / plans.length) * Math.PI * 2;
     return [Math.cos(a) * ringRadius, 0, Math.sin(a) * ringRadius];
   });
   // That start keeps the order of things but leaves wide gaps; close them.
+  // Packing on one floor, not in a ball, keeps the galaxies from hiding
+  // behind each other when the sky is seen from above.
   pack(starts, plans.map((p) => p.radius));
+  // The third direction only lifts each galaxy a little off that floor.
+  const tallest = Math.max(...spots.map((s) => Math.abs(s[2]!)), 0);
+  if (tallest > 1e-9 && placed.length === plans.length) {
+    starts.forEach((at, index) => { at[1] = (spots[index]![2]! / tallest) * 45; });
+  }
   const galaxyAt = new Map(plans.map((plan, index) => [plan.project, starts[index]!]));
 
   const galaxies: UniverseGalaxy[] = [];

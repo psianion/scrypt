@@ -67,6 +67,9 @@ body {
   background: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 
+/* The browser's own clear button in search fields ignores the theme. */
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+
 ::selection {
   background: var(--surface-active);
   color: var(--text-strong);
