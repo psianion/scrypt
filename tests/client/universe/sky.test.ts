@@ -81,7 +81,7 @@ describe("buildSky", () => {
     // A point that far to the side of the target lands 46% of the shorter side from the middle.
     const side = axes(yaw, pitch), view = { w: 1440, h: 900 };
     const p = projector(sky.home, view)(tx + side.rx * extent, ty + side.ry * extent, tz + side.rz * extent)!;
-    expect(p[0] - view.w / 2).toBeCloseTo(0.46 * 900, 6);
+    expect(p[0] - view.w / 2).toBeCloseTo(0.5 * 900, 6);
   });
 
   test("the home camera comes no closer than the near limit", () => {

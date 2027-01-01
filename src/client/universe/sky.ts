@@ -30,10 +30,10 @@ export interface Sky {
 const DAY = 86_400_000;
 const RING_FRACTIONS = [0.36, 0.62, 0.88, 1.14];
 const RING_POINTS = 56;
-// From this many times r away, a point r to the side of the target lands 46%
-// of the shorter side from the middle of the screen, given the camera's focal
+// From this many times r away, a point r to the side of the target lands half
+// the shorter side from the middle of the screen, given the camera's focal
 // length of 0.95 of that side.
-const FIT = 0.95 / 0.46;
+const FIT = 0.95 / 0.5;
 const NEAR = 140;
 
 /** Repeatable random numbers in [0, 1): the same seed gives the same sequence. */
@@ -92,7 +92,7 @@ export function buildSky(data: UniverseResponse, now = Date.now()): Sky {
   for (const g of galaxies) {
     reach = Math.max(reach, Math.hypot(g.x - cx, g.y - cy, g.z - cz) + g.radius * RING_FRACTIONS[3]!);
   }
-  const home: Camera = { tx: cx, ty: cy, tz: cz, yaw: 0.5, pitch: 0.42, dist: reach > 0 ? Math.max(NEAR, reach * FIT) : 1320 };
+  const home: Camera = { tx: cx, ty: cy, tz: cz, yaw: 0.5, pitch: 0.7, dist: reach > 0 ? Math.max(NEAR, reach * FIT) : 1320 };
   // A sky that fits from 1320 away lets the camera back off to 2400 and its
   // target wander 1100 from the middle. A wider sky scales both with it.
   const scale = Math.max(1, home.dist / 1320);
