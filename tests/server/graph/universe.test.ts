@@ -20,7 +20,7 @@ function near(axis: number, i: number): Float32Array {
 }
 
 function note(path: string, project: string | null, vector: Float32Array | null, labels: string[] = [], title = path): UniverseNote {
-  return { path, title, project, doc_type: "research", modified: null, words: 300, labels, vector };
+  return { path, title, project, doc_type: "research", modified: null, labels, vector };
 }
 
 // Two topics in one project, and a second project about something else.
@@ -41,6 +41,11 @@ function six(): UniverseNote[] {
   return notes;
 }
 
+// A project of 90 notes about five topics, many of them nearly alike.
+function big(): UniverseNote[] {
+  return Array.from({ length: 90 }, (_, i) => note(`projects/big/research/n-${i}.md`, "big", near(i % 5, i % 7)));
+}
+
 const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -59,20 +64,47 @@ describe("layoutUniverse", () => {
     expect(dist(g!, h!)).toBeGreaterThanOrEqual((g!.radius + h!.radius) * 0.9);
   });
 
-  test("sizes a galaxy by the notes and constellations in it, within limits", () => {
-    const sky = layoutUniverse(six(), [], "m");
+  test("makes a galaxy wide enough for all its stars, and never tiny", () => {
+    const sky = layoutUniverse([...six(), ...big()], [], "m");
     for (const g of sky.galaxies) {
-      const groups = sky.constellations.filter((c) => c.project === g.project).length;
-      const want = Math.max(90, 60 + 14 * Math.sqrt(g.count) + 12 * groups);
-      expect(g.radius).toBe(Math.round(want * 10) / 10);
+      for (const s of sky.stars.filter((s) => s.project === g.project)) {
+        expect(dist(s, g)).toBeLessThanOrEqual(g.radius + 1);
+      }
     }
-    expect(sky.galaxies[0]!.radius).toBeLessThan(sky.galaxies[5]!.radius);
+    const radius = (project: string) => sky.galaxies.find((g) => g.project === project)!.radius;
+    expect(radius("p0")).toBe(90);
+    expect(radius("big")).toBeGreaterThan(radius("p5"));
+  });
 
-    const one = layoutUniverse([note("projects/solo/research/one.md", "solo", near(0, 0))], [], "m");
-    expect(one.galaxies[0]!.radius).toBe(90);
-    const many: UniverseNote[] = [];
-    for (let i = 0; i < 200; i++) many.push(note(`projects/big/research/n-${i}.md`, "big", near(i % 8, i % 5)));
-    expect(layoutUniverse(many, [], "m").galaxies[0]!.radius).toBe(320);
+  test("keeps stars apart in a big project, even notes that read almost the same", () => {
+    const { stars } = layoutUniverse(big(), [], "m");
+    const gaps = stars.map((a) => Math.min(...stars.filter((b) => b !== a).map((b) => dist(a, b))));
+    expect(Math.min(...gaps)).toBeGreaterThan(8);
+  });
+
+  test("gives a big project many constellations, none of them one or two odd notes", () => {
+    const notes = big();
+    // Two notes unlike everything else used to take a constellation each.
+    notes.push(note("projects/big/research/odd-1.md", "big", near(7, 0)), note("projects/big/research/odd-2.md", "big", near(6, 1)));
+    const sky = layoutUniverse(notes, [], "m");
+    const counts = sky.constellations.map((c) => sky.stars.filter((s) => s.constellation === c.id).length);
+    expect(counts.length).toBeGreaterThanOrEqual(5);
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(3);
+    expect(counts.reduce((s, c) => s + c, 0)).toBe(notes.length);
+  });
+
+  test("sizes a star by how many notes it is linked to, in either direction, each counted once", () => {
+    const at = (n: number) => `projects/homelab/research/backup-${n}.md`;
+    const sky = layoutUniverse(sample(), [
+      { source: at(0), target: at(1) }, { source: at(1), target: at(0) },
+      { source: at(0), target: at(2) }, { source: at(3), target: at(0) },
+      { source: "projects/homelab/_index.md", target: at(4) }, { source: at(4), target: at(4) },
+    ], "m");
+    const size = (n: number) => sky.stars.find((s) => s.path === at(n))!.size;
+    expect(size(4)).toBe(0.8);
+    expect(size(1)).toBeGreaterThan(size(4));
+    expect(size(1)).toBe(size(2));
+    expect(size(0)).toBeGreaterThan(size(1));
   });
 
   test("packs six galaxies into a compact sky, none overlapping", () => {
@@ -207,7 +239,7 @@ describe("buildUniverse", () => {
     expect(sky.stars.filter((s) => s.embedded)).toHaveLength(2);
     expect(sky.constellations.map((c) => c.name)).toEqual(["topic"]);
     expect(sky.links).toHaveLength(1);
-    expect(sky.stars[0]!.size).toBeGreaterThan(0.8);
+    expect(sky.stars.map((s) => s.size > 0.8)).toEqual([true, true, false]);
   });
 
   test("universeFor lays the sky out again only after a write", () => {

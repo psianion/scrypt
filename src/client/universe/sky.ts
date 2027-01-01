@@ -85,13 +85,17 @@ export function buildSky(data: UniverseResponse, now = Date.now()): Sky {
   // Look at the middle of the galaxies, from far enough to fit the outer ring
   // of the farthest one.
   const n = Math.max(1, galaxies.length);
-  const cx = galaxies.reduce((s, g) => s + g.x, 0) / n;
-  const cy = galaxies.reduce((s, g) => s + g.y, 0) / n;
-  const cz = galaxies.reduce((s, g) => s + g.z, 0) / n;
-  let reach = 0;
-  for (const g of galaxies) {
-    reach = Math.max(reach, Math.hypot(g.x - cx, g.y - cy, g.z - cz) + g.radius * RING_FRACTIONS[3]!);
+  let cx = galaxies.reduce((s, g) => s + g.x, 0) / n;
+  let cy = galaxies.reduce((s, g) => s + g.y, 0) / n;
+  let cz = galaxies.reduce((s, g) => s + g.z, 0) / n;
+  const reachOf = (g: (typeof galaxies)[number]) => Math.hypot(g.x - cx, g.y - cy, g.z - cz) + g.radius * RING_FRACTIONS[3]!;
+  // Step toward whichever galaxy reaches farthest, less each time, until the
+  // view is centred on the space they take up and not on where most of them are.
+  for (let round = 1; galaxies.length > 1 && round <= 200; round++) {
+    const far = galaxies.reduce((a, b) => (reachOf(b) > reachOf(a) ? b : a));
+    cx += (far.x - cx) / (round + 1); cy += (far.y - cy) / (round + 1); cz += (far.z - cz) / (round + 1);
   }
+  const reach = Math.max(0, ...galaxies.map(reachOf));
   const home: Camera = { tx: cx, ty: cy, tz: cz, yaw: 0.5, pitch: 0.7, dist: reach > 0 ? Math.max(NEAR, reach * FIT) : 1320 };
   // A sky that fits from 1320 away lets the camera back off to 2400 and its
   // target wander 1100 from the middle. A wider sky scales both with it.
@@ -99,7 +103,7 @@ export function buildSky(data: UniverseResponse, now = Date.now()): Sky {
   const limits: Limits = { near: NEAR, far: 2400 * scale, cx, cy, cz, reach: 1100 * scale };
   // Focusing a galaxy brings the camera to 2.6 of its radius (chart.ts), and
   // that must count as close, while the opening view of several must not.
-  const wide = Math.min(900, 3 * Math.max(0, ...galaxies.map((g) => g.radius)));
+  const wide = 3 * Math.max(0, ...galaxies.map((g) => g.radius));
 
   const next = rand(20270101);
   const far: Sky["far"] = [];

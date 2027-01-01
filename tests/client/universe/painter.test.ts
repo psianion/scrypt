@@ -1,7 +1,7 @@
 // tests/client/universe/painter.test.ts
 import { describe, test, expect } from "bun:test";
 import { projector, type Camera } from "../../../src/client/universe/camera";
-import { makeFrame, paintChart, paintMarks, place, type Marks, type Palette } from "../../../src/client/universe/painter";
+import { makeFrame, paintChart, paintMarks, place, starRadius, type Marks, type Palette } from "../../../src/client/universe/painter";
 import { buildSky } from "../../../src/client/universe/sky";
 import type { UniverseGalaxy, UniverseStar } from "../../../src/shared/universe-types";
 
@@ -94,6 +94,27 @@ describe("chart painter", () => {
     expect(count(never.chart.calls, "lineTo")).toBe(0);
   });
 
+  test("a star is drawn bigger the bigger its size, close up and far away", () => {
+    for (const scale of [0.5, 1.5]) {
+      const radii = [0.8, 1.6, 2.5, 5].map((size) => starRadius(size, scale));
+      expect(radii).toEqual([...radii].sort((a, b) => a - b));
+      expect(radii[3]!).toBeGreaterThan(radii[0]! * 3);
+    }
+  });
+
+  test("the name of a constellation goes above its stars, not on them", () => {
+    const stars = [star("a", -40, { constellation: 0, y: -30 }), star("b", 0, { constellation: 0 }), star("c", 40, { constellation: 0, y: 30 })];
+    const sky = buildSky({
+      model: "test", galaxies: [{ ...galaxy("p", 0), radius: 200 }], stars, links: [],
+      constellations: [{ id: 0, project: "p", name: "topic", x: 0, y: 0, z: 0, edges: [] }],
+    }, NOW);
+    const frame = makeFrame(sky), proj = projector(cam, view), top = recorder();
+    place(sky, frame, proj, view, cam, plain);
+    paintMarks(top.g, sky, frame, proj, cam, palette, plain);
+    expect(top.texts).toEqual(["topic"]);
+    expect(top.drawn[0]!.y).toBeLessThan(Math.min(...frame.y) - starRadius(1, frame.scale[0]!));
+  });
+
   test("a star off screen is not drawn", () => {
     const { frame, chart } = paint([star("a", 5000)]);
     expect(frame.on[0]).toBe(0);
@@ -129,24 +150,29 @@ describe("chart painter", () => {
     expect(top.texts).toEqual(["first", "second", "third", "fourth"]);
     const [first, second, third, fourth] = top.drawn;
     // Above the galaxy, then below it, then from its right edge, then above after all.
+    // Its disc is tilted, so on screen it ends well short of its 76 px radius.
     expect(first).toMatchObject({ x: 600, align: "center" });
-    expect(first!.y).toBeCloseTo(400 - 76 * 0.95 - 14, 3);
-    expect(second!.y).toBeCloseTo(400 + 76 + 22, 3);
+    expect(first!.y).toBeLessThan(400 - 10);
+    expect(first!.y).toBeGreaterThan(400 - 76);
+    expect(second!.y).toBeGreaterThan(400 + 24);
+    expect(second!.y).toBeLessThan(400 + 76 + 24);
     expect(third).toMatchObject({ align: "left" });
-    expect(third!.x).toBeCloseTo(600 - 7.6 + 76, 3);
+    expect(third!.x).toBeGreaterThan(600 - 7.6 + 50);
+    expect(third!.x).toBeLessThan(600 - 7.6 + 76 + 6);
     expect(fourth).toMatchObject({ x: 600, y: first!.y, align: "center" });
   });
 
   test("the name of a star gives way to the name of a galaxy", () => {
     // The galaxy's name is 24 px tall and a star's 19, each with 6 px below the baseline.
     const clear = (name: { y: number }, other: { y: number }) => other.y >= name.y + 25 || other.y <= name.y - 30;
-    // 80 px above the centre the star's name would sit on the galaxy's, and
-    // 93 px above so would the place below the star.
-    for (const up of [80, 93]) {
+    const at = paint([star("a", 0)], plain, [], [galaxy("home", 0)], far).top.drawn[0]!.y;
+    // With the star just under the galaxy's name its own would sit on it, and
+    // with the star just above so would the place below the star.
+    for (const up of [400 - at - 12, 400 - at + 24]) {
       const { top } = paint([star("a", 0, { y: -up / 0.76 })], { ...plain, hover: 0 }, [], [galaxy("home", 0)], far);
       expect(top.texts).toEqual(["home", "a"]);
       const [name, title] = top.drawn;
-      expect(name!.y).toBeCloseTo(400 - 76 * 0.95 - 14, 3);
+      expect(name!.y).toBe(at);
       expect(clear(name!, title!)).toBe(true);
     }
   });

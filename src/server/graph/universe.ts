@@ -24,14 +24,15 @@ export interface UniverseNote {
   project: string | null;
   doc_type: string | null;
   modified: string | null;
-  words: number;
   /** Themes and tags, used to name the constellation the note lands in. */
   labels: string[];
   /** Unit-length embedding of the whole note, or null when it has none yet. */
   vector: Float32Array | null;
 }
 
-const MAX_CONSTELLATIONS = 8;
+const MAX_CONSTELLATIONS = 14;
+// In a project with more notes than this, no constellation has fewer than three.
+const SMALL_PROJECT = 12;
 const KMEANS_ROUNDS = 12;
 const POWER_ROUNDS = 40;
 
@@ -117,39 +118,60 @@ function principalCoords(points: Vec[], dims: number, count: number): number[][]
   return coords;
 }
 
-/** Groups unit vectors into k clusters by direction. Returns each one's cluster. */
+/** The direction a set of unit vectors points in on the whole. */
+function direction(vectors: Vec[], dims: number): Float64Array {
+  return unit(mean(vectors, dims));
+}
+
+/**
+ * Groups unit vectors into at most k clusters by direction. Returns each one's
+ * cluster. It starts from one cluster and keeps halving the biggest, so a few
+ * odd notes do not end up with most of the clusters to themselves.
+ */
 function cluster(vectors: Float32Array[], dims: number, k: number): number[] {
   const n = vectors.length;
-  if (k <= 1 || n <= k) return vectors.map((_, i) => (k <= 1 ? 0 : i));
-  // Seeds: the first note, then each time the note least like every seed so far.
-  const seeds: Vec[] = [vectors[0]!];
-  while (seeds.length < k) {
-    let pick = 0, worst = Infinity;
-    for (let i = 0; i < n; i++) {
-      let best = -Infinity;
-      for (const s of seeds) best = Math.max(best, dot(vectors[i]!, s));
-      if (best < worst) { worst = best; pick = i; }
-    }
-    seeds.push(vectors[pick]!);
-  }
-  let centres: Vec[] = seeds;
   let owner = new Array<number>(n).fill(0);
-  for (let round = 0; round < KMEANS_ROUNDS; round++) {
-    const next = vectors.map((v) => {
-      let best = 0, bestScore = -Infinity;
-      for (let c = 0; c < centres.length; c++) {
-        const score = dot(v, centres[c]!);
-        if (score > bestScore) { bestScore = score; best = c; }
-      }
-      return best;
+  if (k <= 1) return owner;
+  const membersOf = (c: number) => owner.flatMap((o, i) => (o === c ? [i] : []));
+  const nearest = (v: Vec, centres: (Vec | null)[]) => {
+    let best = 0, bestScore = -Infinity;
+    centres.forEach((centre, c) => {
+      const score = centre ? dot(v, centre) : -Infinity;
+      if (score > bestScore) { bestScore = score; best = c; }
     });
-    const same = round > 0 && next.every((c, i) => c === owner[i]);
-    owner = next;
-    if (same) break;
-    centres = centres.map((old, c) => {
-      const members = vectors.filter((_, i) => owner[i] === c);
-      return members.length > 0 ? unit(mean(members, dims)) : old;
+    return best;
+  };
+  let count = 1;
+  while (count < k) {
+    let members: number[] = [];
+    for (let c = 0; c < count; c++) { const m = membersOf(c); if (m.length > members.length) members = m; }
+    if (members.length < 2) break;
+    // Cut it in two across the direction its notes differ along the most.
+    const along = principalCoords(members.map((i) => vectors[i]!), dims, 1).map((p) => p[0]!);
+    const order = members.map((_, m) => m).sort((a, b) => along[a]! - along[b]! || a - b);
+    for (const m of order.slice(Math.ceil(order.length / 2))) owner[members[m]!] = count;
+    count++;
+  }
+  const settle = (centres: (Vec | null)[]) => {
+    for (let round = 0; round < KMEANS_ROUNDS; round++) {
+      const next = vectors.map((v) => nearest(v, centres));
+      const same = next.every((c, i) => c === owner[i]);
+      owner = next;
+      if (same) break;
+      centres = centres.map((old, c) => {
+        const m = membersOf(c);
+        return old && m.length > 0 ? direction(m.map((i) => vectors[i]!), dims) : null;
+      });
+    }
+  };
+  settle(Array.from({ length: count }, (_, c) => direction(membersOf(c).map((i) => vectors[i]!), dims)));
+  if (n > SMALL_PROJECT) {
+    // One or two notes make no constellation: they join the closest real one.
+    const centres = Array.from({ length: count }, (_, c) => {
+      const m = membersOf(c);
+      return m.length >= 3 ? direction(m.map((i) => vectors[i]!), dims) : null;
     });
+    if (centres.some(Boolean)) owner = owner.map((c, i) => (centres[c] ? c : nearest(vectors[i]!, centres)));
   }
   // Number the clusters by their first note, and drop the empty ones.
   const renumber = new Map<number, number>();
@@ -191,37 +213,92 @@ function projectOf(n: UniverseNote): string {
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
+/** How big a star is drawn: more links, bigger star. 0.8 with none, 5 at 25 or more. */
+function starSize(links: number): number {
+  return round1(Math.min(5, 0.8 + 0.84 * Math.sqrt(links)));
+}
+
 const PACK_ROUNDS = 300;
 const PACK_PULL = 0.02;
-const PACK_GAP = 1.08;
 const SETTLE_ROUNDS = 40;
 
-/**
- * Draws the galaxies together until they sit side by side. Each round moves
- * every one a little toward the middle of them all, then pushes apart any two
- * that came closer than their radii and a gap allow. Changes `at` in place.
- */
-function pack(at: [number, number, number][], radii: number[]): void {
+/** Pushes apart any two circles that are closer than their radii. Changes `at` in place. */
+function part(at: [number, number][], radii: number[]): void {
   const n = at.length;
-  const part = () => {
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const a = at[i]!, b = at[j]!;
-      const need = (radii[i]! + radii[j]!) * PACK_GAP;
-      const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-      if (d >= need) continue;
-      // Two on one spot have no line between them: the earlier one goes left.
-      const line = d > 1e-9 ? [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d] : [1, 0, 0];
-      const push = (need - d) / 2;
-      for (let k = 0; k < 3; k++) { a[k] = a[k]! - line[k]! * push; b[k] = b[k]! + line[k]! * push; }
-    }
-  };
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const a = at[i]!, b = at[j]!;
+    const need = radii[i]! + radii[j]!;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d >= need) continue;
+    // Two on one spot have no line between them: the earlier one goes left.
+    const lx = d > 1e-9 ? (b[0] - a[0]) / d : 1, ly = d > 1e-9 ? (b[1] - a[1]) / d : 0;
+    const push = (need - d) / 2;
+    a[0] -= lx * push; a[1] -= ly * push;
+    b[0] += lx * push; b[1] += ly * push;
+  }
+}
+
+/**
+ * Draws circles together on a floor until they sit side by side. Each round
+ * moves every one a little toward the middle of them all, then pushes apart
+ * those that overlap. Changes `at` in place.
+ */
+function pack(at: [number, number][], radii: number[]): void {
+  const n = at.length;
   for (let round = 0; round < PACK_ROUNDS; round++) {
-    const mid = [0, 1, 2].map((k) => at.reduce((s, p) => s + p[k]!, 0) / n);
-    for (const p of at) for (let k = 0; k < 3; k++) p[k] = p[k]! + (mid[k]! - p[k]!) * PACK_PULL;
-    part();
+    const mx = at.reduce((s, p) => s + p[0], 0) / n, my = at.reduce((s, p) => s + p[1], 0) / n;
+    for (const p of at) { p[0] += (mx - p[0]) * PACK_PULL; p[1] += (my - p[1]) * PACK_PULL; }
+    part(at, radii);
   }
   // Parting one pair can press another together; a few rounds without the pull undo that.
-  for (let round = 0; round < SETTLE_ROUNDS; round++) part();
+  for (let round = 0; round < SETTLE_ROUNDS; round++) part(at, radii);
+}
+
+// Free space kept around a star, around a constellation and around a galaxy.
+const STAR_ROOM = 6;
+const GROUP_ROOM = 16;
+const GALAXY_GAP = 1.3;
+
+interface Group {
+  notes: UniverseNote[];
+  /** Where each note goes, from the middle of the group. */
+  spots: [number, number][];
+  /** Reaches past the outermost star. */
+  radius: number;
+}
+
+/** Places the notes of one constellation by how they differ in meaning, none on top of another. */
+function layGroup(notes: UniverseNote[], dims: number, room: (n: UniverseNote) => number): Group {
+  const local = principalCoords(notes.map((n) => n.vector!), dims, 2);
+  const rms = Math.sqrt(local.reduce((s, c) => s + c[0]! ** 2 + c[1]! ** 2, 0) / notes.length);
+  const reach = 11 * Math.sqrt(notes.length);
+  const spots = notes.map((n, i): [number, number] => {
+    // Notes that read the same would land on one spot; nudge them apart.
+    const turn = hash01(n.path) * Math.PI * 2, far = 3 + hash01(`${n.path}/r`) * 6;
+    const k = rms > 1e-9 ? reach / rms : 0;
+    return [local[i]![0]! * k + Math.cos(turn) * far, local[i]![1]! * k + Math.sin(turn) * far];
+  });
+  const rooms = notes.map(room);
+  for (let round = 0; round < SETTLE_ROUNDS; round++) part(spots, rooms);
+  const mx = spots.reduce((s, p) => s + p[0], 0) / spots.length, my = spots.reduce((s, p) => s + p[1], 0) / spots.length;
+  for (const p of spots) { p[0] -= mx; p[1] -= my; }
+  return { notes, spots, radius: Math.max(...spots.map((p, i) => Math.hypot(p[0], p[1]) + rooms[i]!)) };
+}
+
+/** Sets the constellations of a galaxy side by side: those about similar things are neighbours. */
+function layGroups(groups: Group[], dims: number): [number, number][] {
+  if (groups.length < 2) return groups.map(() => [0, 0]);
+  const centres = principalCoords(groups.map((g) => mean(g.notes.map((n) => n.vector!), dims)), dims, 2);
+  const radii = groups.map((g) => g.radius + GROUP_ROOM);
+  const widest = Math.max(...centres.map((c) => Math.hypot(c[0]!, c[1]!)), 1e-9);
+  const reach = radii.reduce((s, r) => s + r, 0);
+  const at = centres.map((c, i): [number, number] => {
+    const turn = (i / groups.length) * Math.PI * 2;
+    return [(c[0]! / widest) * reach + Math.cos(turn), (c[1]! / widest) * reach + Math.sin(turn)];
+  });
+  pack(at, radii);
+  const mx = at.reduce((s, p) => s + p[0], 0) / at.length, my = at.reduce((s, p) => s + p[1], 0) / at.length;
+  return at.map((p) => [p[0] - mx, p[1] - my]);
 }
 
 export function layoutUniverse(
@@ -239,16 +316,32 @@ export function layoutUniverse(
   }
   const projects = [...byProject.keys()].sort();
 
+  const noteAt = new Map(notes.map((n, i) => [n.path, i]));
+  const joined = new Map<string, [number, number]>();
+  for (const l of links) {
+    const a = noteAt.get(l.source), b = noteAt.get(l.target);
+    if (a === undefined || b === undefined || a === b) continue;
+    joined.set(a < b ? `${a}:${b}` : `${b}:${a}`, a < b ? [a, b] : [b, a]);
+  }
+  const linkCount = new Array<number>(notes.length).fill(0);
+  for (const [a, b] of joined.values()) { linkCount[a]!++; linkCount[b]!++; }
+  const sizeOf = (n: UniverseNote) => starSize(linkCount[noteAt.get(n.path)!]!);
+  const room = (n: UniverseNote) => STAR_ROOM + sizeOf(n) * 1.6;
+
   // Where each galaxy goes: projects whose notes mean similar things end up
   // near each other, and far enough apart that their discs do not overlap.
   const plans = projects.map((project) => {
     const members = byProject.get(project)!;
     const embedded = members.filter((n) => n.vector);
-    const k = embedded.length < 4 ? 1 : Math.min(MAX_CONSTELLATIONS, Math.max(1, Math.round(Math.sqrt(embedded.length / 2))));
+    // About six notes to a constellation in a small project, more in a big one.
+    const k = Math.max(1, Math.min(MAX_CONSTELLATIONS, Math.round(embedded.length / 6), Math.round(Math.sqrt(embedded.length))));
     const owner = cluster(embedded.map((n) => n.vector!), dims, k);
-    const groups = Math.max(1, ...owner.map((c) => c + 1));
-    const radius = round1(Math.min(320, Math.max(90, 60 + 14 * Math.sqrt(members.length) + 12 * groups)));
-    return { project, members, embedded, owner, groups, radius, centre: embedded.length > 0 ? mean(embedded.map((n) => n.vector!), dims) : null };
+    const sorted = Array.from({ length: Math.max(0, ...owner.map((c) => c + 1)) }, (_, g) => embedded.filter((_, i) => owner[i] === g));
+    const groups = sorted.map((g) => layGroup(g, dims, room));
+    const spots = layGroups(groups, dims);
+    const farthest = Math.max(0, ...groups.flatMap((g, i) => g.spots.map((p) => Math.hypot(spots[i]![0] + p[0], spots[i]![1] + p[1]))));
+    const radius = round1(Math.max(90, farthest + 20));
+    return { project, members, embedded, groups, spots, radius, centre: embedded.length > 0 ? mean(embedded.map((n) => n.vector!), dims) : null };
   });
   const placed = plans.filter((p) => p.centre);
   const spots = principalCoords(placed.map((p) => p.centre!), dims, 3);
@@ -260,27 +353,28 @@ export function layoutUniverse(
   }
   // A ring wide enough that neighbours on it do not overlap either.
   const ringRadius = plans.length > 1 ? (Math.max(...plans.map((p) => p.radius)) * 0.95) / Math.sin(Math.PI / plans.length) : 0;
-  const starts = plans.map((plan, index): [number, number, number] => {
+  const starts = plans.map((plan, index): [number, number] => {
     const slot = placed.indexOf(plan);
-    if (plans.length === 1) return [0, 0, 0];
+    if (plans.length === 1) return [0, 0];
     if (slot >= 0 && placed.length === plans.length && spread > 0 && Number.isFinite(spread)) {
       // The two widest directions span the floor the galaxies are laid on.
-      return [spots[slot]![0]! * spread, 0, spots[slot]![1]! * spread];
+      return [spots[slot]![0]! * spread, spots[slot]![1]! * spread];
     }
     // Nothing to go by (a project without embeddings, or identical ones): a plain ring.
     const a = (index / plans.length) * Math.PI * 2;
-    return [Math.cos(a) * ringRadius, 0, Math.sin(a) * ringRadius];
+    return [Math.cos(a) * ringRadius, Math.sin(a) * ringRadius];
   });
   // That start keeps the order of things but leaves wide gaps; close them.
   // Packing on one floor, not in a ball, keeps the galaxies from hiding
   // behind each other when the sky is seen from above.
-  pack(starts, plans.map((p) => p.radius));
+  pack(starts, plans.map((p) => p.radius * GALAXY_GAP));
   // The third direction only lifts each galaxy a little off that floor.
   const tallest = Math.max(...spots.map((s) => Math.abs(s[2]!)), 0);
-  if (tallest > 1e-9 && placed.length === plans.length) {
-    starts.forEach((at, index) => { at[1] = (spots[index]![2]! / tallest) * 45; });
-  }
-  const galaxyAt = new Map(plans.map((plan, index) => [plan.project, starts[index]!]));
+  const lifted = tallest > 1e-9 && placed.length === plans.length;
+  const galaxyAt = new Map(plans.map((plan, index): [string, [number, number, number]] => {
+    const [x, z] = starts[index]!;
+    return [plan.project, [x, lifted ? (spots[index]![2]! / tallest) * 45 : 0, z]];
+  }));
 
   const galaxies: UniverseGalaxy[] = [];
   const constellations: UniverseConstellation[] = [];
@@ -302,43 +396,23 @@ export function layoutUniverse(
       stars.push({
         path: n.path, title: n.title, project: plan.project, doc_type: n.doc_type, constellation,
         x: round1(at[0]), y: round1(at[1]), z: round1(at[2]),
-        size: round1(0.8 + 2.4 * Math.min(1, Math.log(n.words + 1) / Math.log(5000))),
+        size: sizeOf(n),
         modified: n.modified, embedded: n.vector !== null,
       });
     };
 
-    // Constellation centres on the disc, by how their notes differ in meaning.
-    const groupVectors: Float32Array[][] = Array.from({ length: plan.groups }, () => []);
-    const groupNotes: UniverseNote[][] = Array.from({ length: plan.groups }, () => []);
-    plan.embedded.forEach((n, i) => { groupVectors[plan.owner[i]!]!.push(n.vector!); groupNotes[plan.owner[i]!]!.push(n); });
-    const centres = groupVectors.map((g) => mean(g, dims));
-    const centreSpots = principalCoords(centres, dims, 2);
-    const reach = Math.max(...centreSpots.map((s) => Math.hypot(s[0]!, s[1]!)), 0);
     const taken = new Set<string>();
-    groupNotes.forEach((members, g) => {
-      if (members.length === 0) return;
-      let cx = 0, cz = 0;
-      if (plan.groups > 1) {
-        if (reach > 1e-9) { cx = (centreSpots[g]![0]! / reach) * plan.radius * 0.62; cz = (centreSpots[g]![1]! / reach) * plan.radius * 0.62; }
-        else { const a = (g / plan.groups) * Math.PI * 2; cx = Math.cos(a) * plan.radius * 0.55; cz = Math.sin(a) * plan.radius * 0.55; }
-      }
-      // Inside a constellation, notes spread by how they differ from its centre.
-      const local = principalCoords(groupVectors[g]!, dims, 2);
-      const rms = Math.sqrt(local.reduce((s, c) => s + c[0]! * c[0]! + c[1]! * c[1]!, 0) / members.length);
-      const size = Math.min(90, 26 + 9 * Math.sqrt(members.length));
+    plan.groups.forEach((group, g) => {
+      const [cx, cz] = plan.spots[g]!;
       const id = constellations.length;
       const first = stars.length;
-      members.forEach((n, i) => {
-        // Notes that read the same would land on one spot; nudge them apart.
-        const nudge = hash01(n.path) * Math.PI * 2, far = 6 + hash01(`${n.path}/r`) * 8;
-        const lx = cx + (rms > 1e-9 ? (local[i]![0]! / rms) * size * 0.7 : 0) + Math.cos(nudge) * far;
-        const lz = cz + (rms > 1e-9 ? (local[i]![1]! / rms) * size * 0.7 : 0) + Math.sin(nudge) * far;
-        add(n, place(lx, (hash01(`${n.path}/y`) - 0.5) * 28, lz), id);
+      group.notes.forEach((n, i) => {
+        add(n, place(cx + group.spots[i]![0], (hash01(`${n.path}/y`) - 0.5) * 28, cz + group.spots[i]![1]), id);
       });
       const mine = stars.slice(first);
-      const others = plan.embedded.filter((n) => !members.includes(n));
+      const inside = new Set(group.notes);
       constellations.push({
-        id, project: plan.project, name: nameGroup(members, others, taken),
+        id, project: plan.project, name: nameGroup(group.notes, plan.embedded.filter((n) => !inside.has(n)), taken),
         x: round1(mine.reduce((s, m) => s + m.x, 0) / mine.length),
         y: round1(mine.reduce((s, m) => s + m.y, 0) / mine.length),
         z: round1(mine.reduce((s, m) => s + m.z, 0) / mine.length),
@@ -354,16 +428,10 @@ export function layoutUniverse(
     galaxies.push({ project: plan.project, x: round1(gx), y: round1(gy), z: round1(gz), radius: plan.radius, tilt, count: plan.members.length });
   }
 
-  const seen = new Set<string>();
-  const pairs: [number, number][] = [];
-  for (const l of links) {
-    const a = starAt.get(l.source), b = starAt.get(l.target);
-    if (a === undefined || b === undefined || a === b) continue;
-    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    pairs.push([a, b]);
-  }
+  const pairs = [...joined.values()].map(([a, b]): [number, number] => {
+    const s = starAt.get(notes[a]!.path)!, t = starAt.get(notes[b]!.path)!;
+    return s < t ? [s, t] : [t, s];
+  });
   return { model, galaxies, constellations, stars, links: pairs };
 }
 
@@ -404,7 +472,6 @@ interface NoteRow {
   doc_type: string | null;
   modified: string | null;
   tags: string | null;
-  chars: number | null;
   themes: string | null;
 }
 
@@ -429,10 +496,8 @@ export function universeFor(db: Database, embeddings: ChunkEmbeddingsRepo | unde
 export function buildUniverse(db: Database, embeddings: ChunkEmbeddingsRepo | undefined, model: string): UniverseResponse {
   const rows = db
     .query<NoteRow, []>(
-      `SELECT n.path, n.title, n.project, n.doc_type, n.modified, n.tags,
-              LENGTH(f.content) AS chars, m.themes
+      `SELECT n.path, n.title, n.project, n.doc_type, n.modified, n.tags, m.themes
          FROM notes n
-         LEFT JOIN notes_fts f ON f.rowid = n.id
          LEFT JOIN note_metadata m ON m.note_path = n.path`,
     )
     .all()
@@ -455,7 +520,6 @@ export function buildUniverse(db: Database, embeddings: ChunkEmbeddingsRepo | un
       project: r.project,
       doc_type: r.doc_type,
       modified: r.modified,
-      words: Math.round((r.chars ?? 0) / 6),
       // Namespaced tags (type:research) say what kind of note it is, not its topic.
       labels: [...parseList(r.themes), ...parseList(r.tags).filter((t) => !t.includes(":"))].map((l) => l.toLowerCase()),
       vector: entry ? Float32Array.from(unit(entry.sum)) : null,
