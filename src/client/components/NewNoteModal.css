@@ -16,13 +16,13 @@
   display:        flex;
   flex-direction: column;
   gap:            var(--space-3);
-  font-family:    'Inter', sans-serif;
+  font-family:    var(--font-sans);
   font-size:      13px;
   color:          var(--text);
 }
 
 .new-note-label {
-  font-family:    'JetBrains Mono', monospace;
+  font-family:    var(--font-mono);
   font-size:      10px;
   font-weight:    500;
   letter-spacing: 2px;
@@ -44,7 +44,7 @@
   border:         1px solid var(--border-subtle);
   border-radius:  var(--radius-sm);
   color:          var(--text-strong);
-  font-family:    'JetBrains Mono', monospace;
+  font-family:    var(--font-mono);
   font-size:      12px;
   line-height:    1.6;
   resize:         vertical;
@@ -62,5 +62,5 @@
   border-radius:  var(--radius-sm);
   color:          var(--warning);
   font-size:      12px;
-  font-family:    'Inter', sans-serif;
+  font-family:    var(--font-sans);
 }

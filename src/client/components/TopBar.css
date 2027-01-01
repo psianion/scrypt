@@ -1,0 +1,101 @@
+/* src/client/components/TopBar.css
+ * App-wide header: the places group on the left, search and the round
+ * settings/theme controls on the right. Wraps on narrow widths.
+ */
+
+.top-bar {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         8px 12px;
+  padding:     14px 16px;
+  flex-shrink: 0;
+}
+
+.top-bar-places {
+  display:       flex;
+  flex-wrap:     wrap;
+  align-items:   center;
+  gap:           2px;
+  margin-right:  auto;
+  min-height:    40px;
+  padding:       3px 4px 3px 14px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-full);
+}
+
+.top-bar-wordmark {
+  margin-right:   8px;
+  letter-spacing: 0.04em;
+  color:          var(--text-muted);
+}
+
+.top-bar-place {
+  display:         flex;
+  align-items:     center;
+  min-height:      32px;
+  padding:         0 12px;
+  border-radius:   var(--radius-full);
+  color:           var(--text);
+  font-weight:     500;
+  text-decoration: none;
+}
+
+.top-bar-search {
+  display:       flex;
+  align-items:   center;
+  gap:           8px;
+  flex:          0 1 280px;
+  min-width:     180px;
+  height:        40px;
+  padding:       0 14px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-full);
+  background:    transparent;
+  color:         var(--text-muted);
+  font:          inherit;
+  text-align:    left;
+  cursor:        pointer;
+}
+
+.top-bar-search-label {
+  flex: 1;
+}
+
+.top-bar-search-hint {
+  padding:       2px 6px;
+  border:        1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size:     12px;
+}
+
+.top-bar-round {
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  flex-shrink:     0;
+  width:           40px;
+  height:          40px;
+  border:          1px solid var(--border);
+  border-radius:   50%;
+  background:      transparent;
+  color:           var(--text);
+  cursor:          pointer;
+}
+
+.top-bar-place:hover,
+.top-bar-search:hover,
+.top-bar-round:hover {
+  background: var(--surface-hover);
+}
+
+.top-bar-place[aria-current="page"] {
+  background: var(--surface-active);
+}
+
+.top-bar-place:focus-visible,
+.top-bar-search:focus-visible,
+.top-bar-round:focus-visible {
+  outline:        2px solid currentColor;
+  outline-offset: 2px;
+}
