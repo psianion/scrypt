@@ -176,6 +176,14 @@ scrypt goes first because para-raid and uxie both depend on it being up.
 
 ## Dev on Windows
 
+**Native, all three apps:** `scripts/windows/sup.ps1 up | down | restart | status`,
+with an optional list of parts (`embed`, `scrypt`, `para-raid`, `uxie`,
+`model`). `-Local` also starts the local chat model and runs para-raid with its
+`[profiles.local]` config. Nothing starts at logon: rituals that came due while
+the stack was off are listed by uxie when it is back. Logs are in
+`%LOCALAPPDATA%\sup` (uxie's in `%LOCALAPPDATA%\uxie`). Expects the repos side by
+side and the model start scripts in `SUP_LLAMA_DIR`.
+
 **Full-loop dev rig (all three apps native inside WSL2 Ubuntu):**
 `scripts/dev/sup-dev.sh up | down | status` starts/stops the whole stack —
 para-raid via its systemd --user unit, scrypt + uxie as named bun processes
@@ -191,7 +199,5 @@ isn't needed.
   don't run uxie in Docker locally, `network_mode: host` semantics mean it
   can't reach scrypt's container the same way prod does, and `bun --hot` is
   the better dev loop anyway.
-- **para-raid**: requires WSL2 — it needs tmux and a real unix socket, neither
-  of which Windows provides natively. Run it inside a WSL2 distro; systemd
-  `--user` (or a tmux session standing in for it) works the same as on the VPS
-  from there.
+- **para-raid**: runs natively on Windows through `sup.ps1`, or inside a WSL2
+  distro under systemd `--user` as on the VPS.
