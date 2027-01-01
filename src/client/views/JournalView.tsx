@@ -172,7 +172,7 @@ export function JournalView() {
                 {day.related.map((r) => (
                   <a
                     key={r.path}
-                    href={`/notes/${r.path}`}
+                    href={`/note/${r.path}`}
                     className="block text-sm py-1 text-[var(--text)] hover:underline"
                     title={r.score.toFixed(2)}
                   >

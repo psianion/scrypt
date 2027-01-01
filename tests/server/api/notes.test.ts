@@ -141,6 +141,67 @@ describe("POST /api/notes", () => {
   });
 });
 
+describe("POST /api/notes without a path", () => {
+  const post = (body: unknown) =>
+    fetch(`${env.baseUrl}/api/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  test("files a titled note in the inbox and keeps its frontmatter", async () => {
+    const res = await post({ title: "Quick Capture", content: "body", frontmatter: { tags: ["idea"] } });
+    expect(res.status).toBe(201);
+    const { path } = await res.json();
+    expect(path).toBe("projects/_inbox/other/quick-capture.md");
+
+    const note = await (await fetch(`${env.baseUrl}/api/notes/${path}`)).json();
+    expect(note.title).toBe("Quick Capture");
+    expect(note.tags).toEqual(["idea"]);
+    expect(note.content).toContain("body");
+  });
+
+  test("files by project and doc_type when the frontmatter names them", async () => {
+    const res = await post({
+      title: "Upload Plan",
+      content: "x",
+      frontmatter: { project: "Photo App", doc_type: "plan" },
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()).path).toBe("projects/photo-app/plan/upload-plan.md");
+
+    // The index knows where it sits, so search filters and the sidebar find it.
+    const list = await (await fetch(`${env.baseUrl}/api/notes`)).json();
+    const listed = list.find((n: any) => n.path === "projects/photo-app/plan/upload-plan.md");
+    expect(listed.project).toBe("photo-app");
+    expect(listed.doc_type).toBe("plan");
+  });
+
+  test("keeps a long title's slug within the layout's 40 characters", async () => {
+    const res = await post({
+      title: "Watering tomatoes in the greenhouse during a long hot summer",
+      content: "x",
+    });
+    const { path } = await res.json();
+    const slug = path.split("/").pop().replace(".md", "");
+    expect(slug.length).toBeLessThanOrEqual(36);
+    expect(slug.startsWith("watering-tomatoes-in-the-greenhouse")).toBe(true);
+    expect(slug.endsWith("-")).toBe(false);
+  });
+
+  test("a second note with the same title gets its own file", async () => {
+    const first = await (await post({ title: "Same Title", content: "one" })).json();
+    const second = await (await post({ title: "Same Title", content: "two" })).json();
+    expect(first.path).toBe("projects/_inbox/other/same-title.md");
+    expect(second.path).toBe("projects/_inbox/other/same-title-2.md");
+  });
+
+  test("rejects a request with neither path nor title", async () => {
+    const res = await post({ content: "x" });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("PUT /api/notes/*path", () => {
   test("updates content and modified timestamp", async () => {
     await env.writeNote("notes/update.md", "---\ntitle: Update\nmodified: 2026-01-01T00:00:00Z\n---\nOld.");

@@ -6,7 +6,7 @@ import {
   cleanup,
   waitFor,
 } from "@testing-library/react";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, MemoryRouter } from "react-router";
 import { SearchView } from "../../src/client/views/SearchView";
 
 afterEach(() => cleanup());
@@ -120,6 +120,75 @@ describe("SearchView", () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(beforeClearCount));
     const lastCall = calls[calls.length - 1]!;
     expect(lastCall.url).not.toContain("project=dbtmg");
+  });
+
+  test("?tag= lists the notes with that tag and shows a tag chip", async () => {
+    const calls: RecordedCall[] = [];
+    globalThis.fetch = (async (url: unknown) => {
+      calls.push({ url: String(url), method: "GET" });
+      if (String(url).startsWith("/api/notes?tag=idea")) {
+        return new Response(
+          JSON.stringify([
+            { path: "projects/garden/research/tomatoes.md", title: "Tomatoes", tags: ["idea"] },
+          ]),
+        );
+      }
+      return new Response(JSON.stringify({ hits: [] }));
+    }) as typeof fetch;
+    render(
+      <MemoryRouter initialEntries={["/search?tag=idea"]}>
+        <SearchView />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Tomatoes")).toBeDefined();
+    expect(screen.getByRole("button", { name: /tag: idea/i })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /tag: idea/i }));
+    await waitFor(() => expect(screen.queryByText("Tomatoes")).toBeNull());
+  });
+
+  test("a typed query narrows the tagged notes to the search hits", async () => {
+    globalThis.fetch = (async (url: unknown) => {
+      if (String(url).startsWith("/api/notes?tag=idea")) {
+        return new Response(
+          JSON.stringify([
+            { path: "a/tomatoes.md", title: "Tomatoes", tags: ["idea"] },
+            { path: "a/peppers.md", title: "Peppers", tags: ["idea"] },
+          ]),
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          hits: [
+            { path: "a/peppers.md", title: "Peppers" },
+            { path: "a/untagged.md", title: "Untagged" },
+          ],
+        }),
+      );
+    }) as typeof fetch;
+    render(
+      <MemoryRouter initialEntries={["/search?tag=idea"]}>
+        <SearchView />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Tomatoes");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "pep" } });
+    expect(await screen.findByText("Peppers")).toBeDefined();
+    expect(screen.queryByText("Tomatoes")).toBeNull();
+    expect(screen.queryByText("Untagged")).toBeNull();
+  });
+
+  test("?q= fills the search box and runs the search", async () => {
+    const calls: RecordedCall[] = [];
+    installFetch(calls, [{ path: "a/b.md", title: "From The Link" }]);
+    render(
+      <MemoryRouter initialEntries={["/search?q=linked"]}>
+        <SearchView />
+      </MemoryRouter>,
+    );
+    expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("linked");
+    expect(await screen.findByText("From The Link")).toBeDefined();
+    expect(calls.some((c) => c.url.includes("/api/graph/search?q=linked"))).toBe(true);
   });
 
   test("empty query does not fire a request", async () => {

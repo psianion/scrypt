@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../api";
+import { useStore } from "../store";
 
 interface TagEntry {
   tag: string;
@@ -12,9 +13,11 @@ export function TagBrowser() {
   const [tags, setTags] = useState<TagEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  const vaultRevision = useStore((s) => s.vaultRevision);
+
   useEffect(() => {
     api.searchTags("").then(setTags).catch(() => {});
-  }, []);
+  }, [vaultRevision]);
 
   const parents = new Map<string, TagEntry[]>();
   const topLevel: TagEntry[] = [];
@@ -58,7 +61,7 @@ export function TagBrowser() {
               onClick={() =>
                 children.length > 0
                   ? toggle(tag.tag)
-                  : navigate(`/search?tag=${tag.tag}`)
+                  : navigate(`/search?tag=${encodeURIComponent(tag.tag)}`)
               }
               className="flex items-center gap-2 w-full text-left px-2 py-1 text-sm rounded hover:bg-[var(--surface-hover)]"
             >
@@ -76,7 +79,7 @@ export function TagBrowser() {
               children.map((child) => (
                 <button
                   key={child.tag}
-                  onClick={() => navigate(`/search?tag=${child.tag}`)}
+                  onClick={() => navigate(`/search?tag=${encodeURIComponent(child.tag)}`)}
                   className="flex items-center gap-2 w-full text-left pl-8 pr-2 py-0.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
                 >
                   <span>{child.tag.split("/").pop()}</span>

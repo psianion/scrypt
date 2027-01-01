@@ -69,3 +69,82 @@ describe("Editor", () => {
     });
   });
 });
+
+describe("Editor failures and outside changes", () => {
+  const note = (content: string) =>
+    new Response(JSON.stringify({
+      path: "notes/test.md", title: "Test", content,
+      tags: [], created: "", modified: "", aliases: [], frontmatter: {}, backlinks: [],
+    }));
+
+  test("says so when the note cannot be opened", async () => {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/notes/") && !init?.method) {
+        return new Response("{}", { status: 404, statusText: "Not Found" });
+      }
+      return new Response("{}");
+    }) as any;
+    renderEditor();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not open notes/test.md");
+  });
+
+  test("says so when saving fails, and clears the message once a save works", async () => {
+    let failSaves = true;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/notes/") && !init?.method) return note("# Test");
+      if (init?.method === "PUT" && failSaves) {
+        return new Response("{}", { status: 500, statusText: "Internal Server Error" });
+      }
+      return new Response("{}");
+    }) as any;
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-editor")).not.toBeNull();
+    });
+    fireEvent.keyDown(document, { key: "s", metaKey: true });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Not saved");
+
+    failSaves = false;
+    fireEvent.click(screen.getByText("Retry"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  test("takes the new text when the open note changes outside the editor", async () => {
+    let content = "first version";
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/notes/") && !init?.method) return note(content);
+      return new Response("{}");
+    }) as any;
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-content")?.textContent).toContain("first version");
+    });
+
+    content = "second version";
+    useStore.getState().noteEvent({ type: "noteChanged", path: "notes/test.md" });
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-content")?.textContent).toContain("second version");
+    });
+  });
+
+  test("ignores a change to a different note", async () => {
+    let gets = 0;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/notes/") && !init?.method) {
+        gets++;
+        return note("only version");
+      }
+      return new Response("{}");
+    }) as any;
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId("editor").querySelector(".cm-editor")).not.toBeNull();
+    });
+    const before = gets;
+    useStore.getState().noteEvent({ type: "noteChanged", path: "notes/other.md" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(gets).toBe(before);
+  });
+});
