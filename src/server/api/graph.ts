@@ -14,6 +14,7 @@ import type { SnapshotScheduler } from "../graph/snapshot-scheduler";
 import { writeGraphSnapshot, buildGraphSnapshot } from "../graph/snapshot";
 import { getSimilarityThreshold } from "../graph/semantic-similarity";
 import { hybridSearch } from "../graph/hybrid-search";
+import { universeFor } from "../graph/universe";
 import type { EngineLike } from "../embeddings/service";
 import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 
@@ -104,6 +105,12 @@ export function graphRoutes(
       lastError: scheduler.lastError?.message ?? null,
       buildCount: scheduler.buildCount,
     });
+  });
+
+  // The whole vault as a sky: galaxies, constellations and stars with their
+  // positions. See graph/universe.ts for how it is laid out.
+  router.get("/api/universe", () => {
+    return Response.json(universeFor(db, embeddings, engine?.model ?? ""));
   });
 
   router.get("/api/graph/search", async (req) => {
