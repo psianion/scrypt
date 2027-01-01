@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 import { daysSince, nearest, type Sky } from "../universe/sky";
 import type { NoteIncomingEdge } from "../../shared/types";
+import { isGeneratedNotePath } from "../../server/note-filter";
 import "./NoteContextPanel.css";
 
 interface Props {
@@ -130,6 +131,8 @@ export function NoteContextPanel({ path, sky, incoming = [] }: Props) {
     linked.set(s.path, { title: s.title, project: s.project });
   }
   for (const edge of incoming) {
+    // A project's generated index lists every note; it is not a link to this one.
+    if (isGeneratedNotePath(edge.source)) continue;
     const s = stars[sky.index.get(edge.source) ?? -1];
     const known = linked.get(edge.source) ?? {
       title: s?.title ?? edge.source.split("/").pop()!.replace(/\.md$/, ""),

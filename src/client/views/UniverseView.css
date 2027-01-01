@@ -60,12 +60,8 @@
 
 .universe-panel {
   border:         1px solid var(--border);
-  background:     color-mix(in srgb, var(--bg) 86%, transparent);
+  background:     var(--bg);
   pointer-events: auto;
-}
-
-[data-theme="light"] .universe-panel {
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
 }
 
 /* Anything that can be pressed. */

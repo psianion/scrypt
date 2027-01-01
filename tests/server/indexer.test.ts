@@ -47,6 +47,36 @@ async function writeTestNote(path: string, content: string) {
   await Bun.write(fullPath, content);
 }
 
+describe("links written before their target exists", () => {
+  const edges = () =>
+    (db.query("SELECT source, target FROM graph_edges ORDER BY target").all() as { source: string; target: string }[])
+      .map((e) => `${e.source} -> ${e.target}`);
+
+  test("are resolved when the target note arrives", async () => {
+    await writeTestNote(
+      "notes/a.md",
+      "---\ntitle: Alpha\n---\nSee [[Beta Plan]] and [the drill](/note/notes/restore-drill.md).",
+    );
+    await indexer.reindexNote("notes/a.md");
+    expect(edges()).toEqual([]);
+
+    await writeTestNote("notes/beta.md", "---\ntitle: Beta Plan\n---\nBody.");
+    await indexer.reindexNote("notes/beta.md");
+    await writeTestNote("notes/restore-drill.md", "---\ntitle: Restore drill\n---\nBody.");
+    await indexer.reindexNote("notes/restore-drill.md");
+
+    expect(edges()).toEqual(["notes/a.md -> notes/beta.md", "notes/a.md -> notes/restore-drill.md"]);
+  });
+
+  test("a link in the app's own address form resolves at once when the note exists", async () => {
+    await writeTestNote("notes/target.md", "---\ntitle: Target\n---\nBody.");
+    await indexer.reindexNote("notes/target.md");
+    await writeTestNote("notes/src.md", "---\ntitle: Src\n---\n[go](/note/notes/target.md)");
+    await indexer.reindexNote("notes/src.md");
+    expect(edges()).toEqual(["notes/src.md -> notes/target.md"]);
+  });
+});
+
 describe("reindexNote and embedding", () => {
   function indexerWith(embedNote: () => Promise<any>, onEmbedFailed?: (path: string) => void) {
     return new Indexer(db, fm, {
