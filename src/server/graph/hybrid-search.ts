@@ -10,7 +10,9 @@ import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 import { searchChunks, groupByNote } from "../embeddings/search";
 import type { GraphSnapshot } from "./snapshot";
 import { buildGraphSnapshot } from "./snapshot";
-import { ftsMatch } from "../fts-query";
+import { ftsMatch, NOTES_FTS_RANK } from "../fts-query";
+import { filteredPaths, noteFilterSql, type NoteFilter } from "../note-filter";
+import { semanticFloor } from "../embeddings/relevance";
 
 export const RRF_K = 60;
 export const PROXIMITY_MAX_HOPS = 3;
@@ -28,6 +30,8 @@ export interface HybridSearchOpts {
   query: string;
   limit?: number;
   focus?: string | null;
+  /** Narrows both the keyword and the semantic side before ranking. */
+  filter?: NoteFilter;
   snapshot?: GraphSnapshot | null;
   engine?: EngineLike;
   embeddings?: ChunkEmbeddingsRepo;
@@ -36,24 +40,27 @@ export interface HybridSearchOpts {
 interface FtsRow {
   path: string;
   title: string | null;
-  bm25: number;
 }
 
-function ftsRanks(db: Database, query: string): Map<string, { rank: number; title: string }> {
+function ftsRanks(
+  db: Database,
+  query: string,
+  filter: NoteFilter | undefined,
+): Map<string, { rank: number; title: string }> {
   const out = new Map<string, { rank: number; title: string }>();
   let rows: FtsRow[];
   try {
-    const stmt = db.query<FtsRow, [string]>(
+    const where = noteFilterSql(filter, "n");
+    const stmt = db.query<FtsRow, string[]>(
       `SELECT notes_fts.path AS path,
-                COALESCE(n.title, notes_fts.title) AS title,
-                bm25(notes_fts) AS bm25
+                COALESCE(n.title, notes_fts.title) AS title
          FROM notes_fts
          LEFT JOIN notes n ON n.id = notes_fts.rowid
-         WHERE notes_fts MATCH ?
-         ORDER BY bm25(notes_fts) ASC
+         WHERE notes_fts MATCH ? ${where.sql}
+         ORDER BY ${NOTES_FTS_RANK} ASC
          LIMIT 50`,
     );
-    rows = ftsMatch(query, (match) => stmt.all(match));
+    rows = ftsMatch(query, (match) => stmt.all(match, ...where.params));
   } catch {
     return out;
   }
@@ -69,6 +76,7 @@ async function semanticRanks(
   query: string,
   engine: EngineLike,
   embeddings: ChunkEmbeddingsRepo,
+  allowed: Set<string> | null,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   let vectors: Float32Array[];
@@ -78,9 +86,11 @@ async function semanticRanks(
     return out;
   }
   if (!vectors[0]) return out;
-  const rows = embeddings.scanAll(engine.model);
+  const all = embeddings.scanAll(engine.model);
+  const rows = allowed ? all.filter((r) => allowed.has(r.note_path)) : all;
   if (rows.length === 0) return out;
-  const hits = searchChunks(vectors[0], rows, { limit: 250, minScore: 0 });
+  // Without a floor every query "matches" its 50 nearest notes, however far.
+  const hits = searchChunks(vectors[0], rows, { limit: 250, minScore: semanticFloor(0.3) });
   const grouped = groupByNote(hits, 50);
   // groupByNote keeps journal chunks entry-granular, so the same note_path can
   // appear multiple times. Keep its BEST (first, highest-score) rank — mirrors
@@ -133,10 +143,10 @@ export async function hybridSearch(
   const q = opts.query.trim();
   if (!q) return [];
 
-  const fts = ftsRanks(db, q);
+  const fts = ftsRanks(db, q, opts.filter);
   const sem =
     opts.engine && opts.embeddings
-      ? await semanticRanks(q, opts.engine, opts.embeddings)
+      ? await semanticRanks(q, opts.engine, opts.embeddings, filteredPaths(db, opts.filter))
       : new Map<string, number>();
 
   const allPaths = new Set<string>([...fts.keys(), ...sem.keys()]);

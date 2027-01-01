@@ -7,6 +7,7 @@ import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 import type { MetadataRepo } from "../indexer/metadata-repo";
 import { searchChunks, groupByNote } from "../embeddings/search";
 import { hybridSearch } from "../graph/hybrid-search";
+import { semanticFloor } from "../embeddings/relevance";
 
 export function searchRoutes(
   router: Router,
@@ -43,7 +44,7 @@ export function searchRoutes(
       try {
         const vectors = await engine.embedBatch([q], "query");
         const rows = embeddings.scanAll(engine.model);
-        const hits = searchChunks(vectors[0]!, rows, { limit: 80, minScore: 0.45 });
+        const hits = searchChunks(vectors[0]!, rows, { limit: 80, minScore: semanticFloor(0.45) });
         const grouped = groupByNote(hits, 20);
         for (const g of grouped) paths.add(g.note_path);
       } catch {

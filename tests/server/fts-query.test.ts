@@ -57,6 +57,30 @@ describe("ftsMatch", () => {
     ]);
   });
 
+  test("falls back to any of the words when no note has them all", () => {
+    // No note has both "toolchain" and "decisions".
+    expect(search("toolchain decisions").sort()).toEqual([
+      "Architecture",
+      "Tooling",
+    ]);
+  });
+
+  test("the any-word retry ignores filler words", () => {
+    // "in", "this" and "what's" are in the Release note; "gardening" is nowhere.
+    expect(search("what is in this gardening")).toEqual([]);
+    // Two topic words, one of them present.
+    expect(search("how do I pick a toolchain for gardening")).toEqual(["Tooling"]);
+  });
+
+  test("keeps requiring every word while some note has them all", () => {
+    expect(search("front-end toolchain")).toEqual(["Tooling"]);
+  });
+
+  test("does not loosen a query written with operators", () => {
+    expect(search("toolchain AND decisions")).toEqual([]);
+    expect(search('"toolchain decisions"')).toEqual([]);
+  });
+
   test("returns nothing for blank or punctuation-only input", () => {
     expect(search("   ")).toEqual([]);
     expect(search("???")).toEqual([]);

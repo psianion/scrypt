@@ -247,3 +247,69 @@ describe("hybridSearch", () => {
     expect(paths).toContain("q.md");
   });
 });
+
+describe("hybridSearch ranking and filters", () => {
+  let db: Database;
+  let repo: ChunkEmbeddingsRepo;
+  beforeEach(() => {
+    db = new Database(":memory:");
+    initSchema(db);
+    repo = new ChunkEmbeddingsRepo(db);
+  });
+
+  function seedProjectNote(path: string, title: string, body: string, project: string) {
+    const id = seedNote(db, path, title, body);
+    db.query("UPDATE notes SET project = ? WHERE id = ?").run(project, id);
+  }
+
+  test("a word in the title outranks the same word repeated in a body", async () => {
+    seedNote(db, "body.md", "Weekly log", "kubernetes kubernetes kubernetes notes");
+    seedNote(db, "title.md", "Kubernetes", "cluster setup notes");
+    const hits = await hybridSearch(db, { query: "kubernetes" });
+    expect(hits.map((h) => h.path)).toEqual(["title.md", "body.md"]);
+  });
+
+  test("keyword side: a filter is applied before the top-50 cut", async () => {
+    // 55 strong matches in project "big", one weak match in project "small".
+    for (let i = 0; i < 55; i++) {
+      seedProjectNote(`big${i}.md`, `Big ${i}`, "zebra zebra zebra zebra", "big");
+    }
+    seedProjectNote("small.md", "Small", "zebra " + "filler ".repeat(200), "small");
+    const hits = await hybridSearch(db, {
+      query: "zebra",
+      filter: { project: "small" },
+    });
+    expect(hits.map((h) => h.path)).toEqual(["small.md"]);
+  });
+
+  test("semantic side: a filter is applied before the top-50 cut", async () => {
+    const queryVec = unitVec([1, 0, 0]);
+    for (let i = 0; i < 55; i++) {
+      seedProjectNote(`big${i}.md`, `Big ${i}`, "body", "big");
+      seedEmbedding(repo, `big${i}.md`, unitVec([1, 0.01, 0]), "stub");
+    }
+    seedProjectNote("small.md", "Small", "body", "small");
+    seedEmbedding(repo, "small.md", unitVec([1, 1, 0]), "stub"); // cosine ~0.71
+    const hits = await hybridSearch(db, {
+      query: "anything",
+      filter: { project: "small" },
+      engine: makeEngine({ anything: queryVec }),
+      embeddings: repo,
+    });
+    expect(hits.map((h) => h.path)).toEqual(["small.md"]);
+    expect(hits[0]!.sem_rank).toBe(1);
+  });
+
+  test("a note far from the query is not a semantic hit", async () => {
+    seedNote(db, "near.md", "Near", "body");
+    seedNote(db, "far.md", "Far", "body");
+    seedEmbedding(repo, "near.md", unitVec([1, 0.1, 0]), "stub");
+    seedEmbedding(repo, "far.md", unitVec([0.1, 1, 0]), "stub"); // cosine ~0.1
+    const hits = await hybridSearch(db, {
+      query: "anything",
+      engine: makeEngine({ anything: unitVec([1, 0, 0]) }),
+      embeddings: repo,
+    });
+    expect(hits.map((h) => h.path)).toEqual(["near.md"]);
+  });
+});

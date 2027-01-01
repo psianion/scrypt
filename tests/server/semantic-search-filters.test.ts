@@ -140,3 +140,39 @@ test("semantic_search result rows carry project/doc_type/thread/title", async ()
     ctx.cleanup();
   }
 });
+
+test("semantic_search applies filters before the result limit", async () => {
+  const ctx = buildCtx();
+  try {
+    const embeddings = new ChunkEmbeddingsRepo(ctx.db as unknown as Database);
+    // Ten spec notes score 1.0; the one plan note scores lower.
+    for (let i = 0; i < 10; i++) {
+      seedNote(ctx, { project: "p", doc_type: "spec", slug: `s${i}` });
+      seedChunkEmbedding(embeddings, `projects/p/spec/s${i}.md`, 0, "spec text");
+    }
+    seedNote(ctx, { project: "p", doc_type: "plan", slug: "the-plan" });
+    const weaker = new Float32Array(4);
+    weaker[0] = 0.8;
+    weaker[1] = 0.6;
+    embeddings.upsert({
+      note_path: "projects/p/plan/the-plan.md",
+      chunk_id: "projects/p/plan/the-plan.md:0",
+      chunk_text: "plan text",
+      start_line: 1,
+      end_line: 2,
+      content_hash: "h-plan",
+      model: "fake",
+      dims: 4,
+      vector: weaker,
+    });
+
+    const r = await semanticSearchTool.handler(
+      toolCtx(ctx, embeddings),
+      { query: "anything", doc_type: "plan", limit: 3 },
+      "c",
+    );
+    expect(r.results.map((row) => row.path)).toEqual(["projects/p/plan/the-plan.md"]);
+  } finally {
+    ctx.cleanup();
+  }
+});

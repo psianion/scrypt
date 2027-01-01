@@ -1,0 +1,13 @@
+// src/server/embeddings/relevance.ts
+//
+// Cosine score below which a chunk does not count as a match for a query.
+// Where "unrelated" ends depends on the embedding model, so one setting,
+// SCRYPT_SEMANTIC_MIN_SCORE, overrides every call site's default.
+export function semanticFloor(
+  fallback: number,
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.SCRYPT_SEMANTIC_MIN_SCORE;
+  const value = raw ? Number(raw) : NaN;
+  return Number.isFinite(value) ? value : fallback;
+}

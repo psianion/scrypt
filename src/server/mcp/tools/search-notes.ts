@@ -1,7 +1,7 @@
 // src/server/mcp/tools/search-notes.ts
 import type { ToolDef } from "../types";
 import { DOC_TYPES, type DocType } from "../../vocab/doc-types";
-import { ftsMatch } from "../../fts-query";
+import { ftsMatch, NOTES_FTS_RANK } from "../../fts-query";
 
 interface Input {
   query: string;
@@ -73,7 +73,7 @@ export const searchNotesTool: ToolDef<Input, Output> = {
       SELECT notes.path AS path,
              notes.title AS title,
              snippet(notes_fts, -1, '<mark>', '</mark>', '...', 16) AS snippet,
-             bm25(notes_fts) AS score,
+             ${NOTES_FTS_RANK} AS score,
              notes.project AS project,
              notes.doc_type AS doc_type,
              notes.thread AS thread
