@@ -98,6 +98,28 @@ describe("NotesList", () => {
     expect(within(row).getByText("2026-04-12")).toBeDefined();
   });
 
+  test("leaves generated files out of the list and its count", async () => {
+    const file = (path: string, title: string) => ({
+      path, title, tags: [], modified: "2026-04-12T10:00:00Z", created: "2026-04-10T10:00:00Z", aliases: [],
+    });
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify([
+          file("SCHEMA.md", "Schema"),
+          file("projects/homelab/_index.md", "homelab"),
+          file("projects/homelab/guide/restore-drill.md", "Restore drill"),
+        ]),
+      )) as any;
+    render(
+      <BrowserRouter>
+        <NotesList />
+      </BrowserRouter>,
+    );
+    expect(await screen.findByText("Restore drill")).toBeDefined();
+    expect(screen.getAllByTestId("note-row")).toHaveLength(1);
+    expect(screen.getByText("1 notes")).toBeDefined();
+  });
+
   test("sorts by modified desc by default", async () => {
     render(
       <BrowserRouter>

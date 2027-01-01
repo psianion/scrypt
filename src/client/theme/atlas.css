@@ -107,6 +107,15 @@
   max-height: 100%;
 }
 
+/* Too narrow for the tree (216px), the gap and the note (520px) side by
+ * side: the note comes first, and the tree follows it at full width. */
+@media (max-width: 780px) {
+  .notes-layout > .sidebar {
+    order:      1;
+    flex-basis: 100%;
+  }
+}
+
 /* The middle column: the open note, or the list of notes. */
 .notes-main {
   display:        flex;

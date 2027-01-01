@@ -77,7 +77,7 @@ export function journalRoutes(
     let related: Awaited<ReturnType<typeof buildRelated>> = [];
     if (engine && embeddings) {
       try {
-        related = await buildRelated(date, doc, indexer, engine, embeddings);
+        related = await buildRelated(date, doc, db, engine, embeddings);
       } catch {
         related = [];
       }

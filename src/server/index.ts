@@ -1,7 +1,7 @@
 // src/server/index.ts
-import { join, normalize, sep } from "node:path";
+import { join } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
-import { resolveStaticDir } from "./static-dir";
+import { resolveStaticDir, staticFilePath } from "./static-dir";
 import { createDatabase, initSchema } from "./db";
 import { FileManager } from "./file-manager";
 import { Indexer } from "./indexer";
@@ -367,8 +367,8 @@ export function createApp(config: AppConfig) {
           // "../" (raw or percent-encoded) segments that would otherwise let
           // a caller read arbitrary files off the host (e.g. ../../.env or
           // ../../.scrypt/scrypt.db).
-          const resolved = normalize(join(staticDir, url.pathname));
-          if (resolved === staticDir || resolved.startsWith(staticDir + sep)) {
+          const resolved = staticFilePath(staticDir, url.pathname);
+          if (resolved) {
             const file = Bun.file(resolved);
             if (file.size > 0) return new Response(file);
           }

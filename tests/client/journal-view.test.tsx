@@ -74,6 +74,22 @@ describe("Today", () => {
     expect(entry.textContent).not.toContain("**");
   });
 
+  test("shows an entry's time in the viewer's own time zone", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Asia/Kolkata";
+    try {
+      renderView();
+      const entry = await screen.findByTestId(`entry-${today}T15:00:00.000Z`);
+      const time = entry.querySelector("time")!;
+      expect(time.textContent).toBe("8:30 PM");
+      expect(time.getAttribute("title")).toBe(`${today} · 8:30 PM`);
+      expect(time.getAttribute("datetime")).toBe(`${today}T15:00:00.000Z`);
+    } finally {
+      // Unset, the tests run in UTC; only naming a zone puts the clock back.
+      process.env.TZ = zone ?? "UTC";
+    }
+  });
+
   test("Ctrl+Enter in the composer adds the entry", async () => {
     renderView();
     const composer = screen.getByLabelText("New entry");

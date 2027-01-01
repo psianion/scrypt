@@ -9,13 +9,11 @@ import { useSyncStatus } from "../../src/client/stores/syncStatus";
 beforeEach(() => { useSyncStatus.setState({ notPushed: new Set(), clashes: new Set(), toPull: [], hubConfigured: true, hubReachable: true, syncing: false }); });
 afterEach(() => { cleanup(); });
 
-test("no hub configured: says so, hides counts, and disables Sync instead of claiming the hub is offline", () => {
+test("no hub configured: one line says so, with no counts and no buttons", () => {
   useSyncStatus.setState({ hubConfigured: false, hubReachable: false, notPushed: new Set(["a.md"]) });
   render(<SyncBar />);
-  expect(screen.getByText(/no sync hub configured/i)).toBeDefined();
-  expect(screen.queryByText(/hub offline/i)).toBeNull();
-  expect(screen.queryByText(/to push/)).toBeNull();
-  expect((screen.getByRole("button", { name: /^sync$/i }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByTestId("sync-bar").textContent).toBe("No sync hub set up");
+  expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
 test("shows the push / pull / clash breakdown", () => {

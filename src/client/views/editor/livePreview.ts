@@ -1,9 +1,9 @@
 // src/client/views/editor/livePreview.ts
 //
 // Shows markdown rendered in place. Syntax markers are hidden and the text
-// styled on every line except the ones the cursor or a selection is on,
-// where the markdown shows as typed. Only the visible part of the document
-// is decorated.
+// styled on every line except the ones the cursor or a selection is on while
+// the editor has the focus, where the markdown shows as typed. Only the
+// visible part of the document is decorated.
 import { syntaxTree } from "@codemirror/language";
 import type { Range } from "@codemirror/state";
 import {
@@ -71,7 +71,8 @@ const styled: Record<string, Decoration> = {
 
 function build(view: EditorView): DecorationSet {
   const { doc, selection } = view.state;
-  const activeLines = selection.ranges.map((r) => [doc.lineAt(r.from).from, doc.lineAt(r.to).to]);
+  // Until the editor has the focus nothing is being edited, so every line is rendered.
+  const activeLines = view.hasFocus ? selection.ranges.map((r) => [doc.lineAt(r.from).from, doc.lineAt(r.to).to]) : [];
   // True when any line that [from, to] is on holds a cursor or a selection.
   const isActive = (from: number, to: number) => activeLines.some(([a, b]) => from <= b && to >= a);
   const afterSpace = (pos: number) => (/[ \t]/.test(doc.sliceString(pos, pos + 1)) ? pos + 1 : pos);
@@ -122,9 +123,15 @@ function build(view: EditorView): DecorationSet {
             const [open, close] = node.node.getChildren("LinkMark");
             if (!close) break;
             // Hidden text may not cross a line break, which a link title can.
-            const deco = isActive(from, to) || doc.lineAt(close.from).to < to ? dim : hide;
-            out.push(deco.range(open.from, open.to), deco.range(close.from, to));
-            if (open.to < close.from) out.push(link.range(open.to, close.from));
+            const raw = isActive(from, to) || doc.lineAt(close.from).to < to;
+            const deco = raw ? dim : hide;
+            // [[Target]] reads as a link inside one more pair of brackets. Those
+            // are markers as well, and so is the target of [[Target|label]].
+            const wiki = from > 0 && close.to === to && doc.sliceString(from - 1, from) === "[" && doc.sliceString(to, to + 1) === "]" ? 1 : 0;
+            const bar = wiki && !raw ? doc.sliceString(open.to, close.from).indexOf("|") : -1;
+            const text = open.to + bar + 1;
+            out.push(deco.range(open.from - wiki, text), deco.range(close.from, to + wiki));
+            if (text < close.from) out.push(link.range(text, close.from));
             break;
           }
           case "ListMark": {
@@ -177,6 +184,7 @@ export const livePreview = ViewPlugin.fromClass(
         update.docChanged ||
         update.selectionSet ||
         update.viewportChanged ||
+        update.focusChanged ||
         syntaxTree(update.startState) !== syntaxTree(update.state)
       ) {
         this.decorations = build(update.view);

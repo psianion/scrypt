@@ -3,7 +3,7 @@ import { describe, test, expect } from "bun:test";
 import { projector, type Camera } from "../../../src/client/universe/camera";
 import { makeFrame, paintChart, paintMarks, place, type Marks, type Palette } from "../../../src/client/universe/painter";
 import { buildSky } from "../../../src/client/universe/sky";
-import type { UniverseStar } from "../../../src/shared/universe-types";
+import type { UniverseGalaxy, UniverseStar } from "../../../src/shared/universe-types";
 
 const NOW = Date.parse("2027-01-01T12:00:00Z");
 const view = { w: 1200, h: 800 };
@@ -18,16 +18,21 @@ function star(title: string, x: number, more: Partial<UniverseStar> = {}): Unive
   };
 }
 
-/** A sky of these stars alone: no galaxies, no backdrop. */
-function skyOf(stars: UniverseStar[], links: [number, number][] = []) {
-  const sky = buildSky({ model: "test", galaxies: [], constellations: [], stars, links }, NOW);
+function galaxy(project: string, x: number): UniverseGalaxy {
+  return { project, x, y: 0, z: 0, radius: 100, tilt: [0.5, 0.2], count: 1 };
+}
+
+/** A sky of these stars and galaxies alone: no backdrop. */
+function skyOf(stars: UniverseStar[], links: [number, number][] = [], galaxies: UniverseGalaxy[] = []) {
+  const sky = buildSky({ model: "test", galaxies, constellations: [], stars, links }, NOW);
   sky.far = [];
   return sky;
 }
 
-/** Stands in for a 2D context: remembers the name of every method called, and the text drawn. */
+/** Stands in for a 2D context: remembers the name of every method called, and the text drawn, with its place. */
 function recorder() {
   const calls: string[] = [], texts: string[] = [];
+  const drawn: { text: string; x: number; y: number; align: unknown }[] = [];
   const g = new Proxy({} as Record<string, unknown>, {
     get(props, key: string) {
       if (key in props) return props[key];
@@ -35,7 +40,10 @@ function recorder() {
       if (key === "createPattern") return () => null;
       return (...args: unknown[]) => {
         calls.push(key);
-        if (key === "fillText") texts.push(String(args[0]));
+        if (key === "fillText") {
+          texts.push(String(args[0]));
+          drawn.push({ text: String(args[0]), x: Number(args[1]), y: Number(args[2]), align: props.textAlign });
+        }
       };
     },
     set(props, key: string, value) {
@@ -43,15 +51,21 @@ function recorder() {
       return true;
     },
   });
-  return { g: g as unknown as CanvasRenderingContext2D, calls, texts };
+  return { g: g as unknown as CanvasRenderingContext2D, calls, texts, drawn };
 }
 
-function paint(stars: UniverseStar[], marks: Marks = plain, links: [number, number][] = []) {
-  const sky = skyOf(stars, links), frame = makeFrame(sky), proj = projector(cam, view);
-  place(sky, frame, proj, view, cam, marks);
+function paint(
+  stars: UniverseStar[],
+  marks: Marks = plain,
+  links: [number, number][] = [],
+  galaxies: UniverseGalaxy[] = [],
+  from: Camera = cam,
+) {
+  const sky = skyOf(stars, links, galaxies), frame = makeFrame(sky), proj = projector(from, view);
+  place(sky, frame, proj, view, from, marks);
   const chart = recorder(), top = recorder();
-  paintChart(chart.g, sky, frame, proj, view, cam, palette, null);
-  paintMarks(top.g, sky, frame, proj, cam, palette, marks);
+  paintChart(chart.g, sky, frame, proj, view, from, palette, null);
+  paintMarks(top.g, sky, frame, proj, from, palette, marks);
   return { frame, chart, top };
 }
 
@@ -103,5 +117,37 @@ describe("chart painter", () => {
   test("with nothing hovered or selected no link or label is drawn", () => {
     const { top } = paint([star("a", 0), star("b", 80)], plain, [[0, 1]]);
     expect(top.calls).toEqual([]);
+  });
+
+  // From 1000 away a world unit is 0.76 px, so these galaxies are 76 px across
+  // the radius and centred near (600, 400).
+  const far: Camera = { ...cam, dist: 1000 };
+
+  test("from far away every galaxy is named, even where the names would collide", () => {
+    const galaxies = [galaxy("first", 0), galaxy("second", 10), galaxy("third", -10), galaxy("fourth", 0)];
+    const { top } = paint([star("a", 0)], plain, [], galaxies, far);
+    expect(top.texts).toEqual(["first", "second", "third", "fourth"]);
+    const [first, second, third, fourth] = top.drawn;
+    // Above the galaxy, then below it, then from its right edge, then above after all.
+    expect(first).toMatchObject({ x: 600, align: "center" });
+    expect(first!.y).toBeCloseTo(400 - 76 * 0.95 - 14, 3);
+    expect(second!.y).toBeCloseTo(400 + 76 + 22, 3);
+    expect(third).toMatchObject({ align: "left" });
+    expect(third!.x).toBeCloseTo(600 - 7.6 + 76, 3);
+    expect(fourth).toMatchObject({ x: 600, y: first!.y, align: "center" });
+  });
+
+  test("the name of a star gives way to the name of a galaxy", () => {
+    // The galaxy's name is 24 px tall and a star's 19, each with 6 px below the baseline.
+    const clear = (name: { y: number }, other: { y: number }) => other.y >= name.y + 25 || other.y <= name.y - 30;
+    // 80 px above the centre the star's name would sit on the galaxy's, and
+    // 93 px above so would the place below the star.
+    for (const up of [80, 93]) {
+      const { top } = paint([star("a", 0, { y: -up / 0.76 })], { ...plain, hover: 0 }, [], [galaxy("home", 0)], far);
+      expect(top.texts).toEqual(["home", "a"]);
+      const [name, title] = top.drawn;
+      expect(name!.y).toBeCloseTo(400 - 76 * 0.95 - 14, 3);
+      expect(clear(name!, title!)).toBe(true);
+    }
   });
 });

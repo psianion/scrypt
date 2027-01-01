@@ -219,54 +219,76 @@ export function paintMarks(
   }
 
   const placed: number[][] = [];
-  // A label that would sit on another one moves below its star, or is left out.
-  const label = (text: string, x: number, y: number, weight: number, tall: number, alpha: number, force = false) => {
-    g.font = `italic ${weight} ${tall}px ${palette.serif}`;
-    g.textAlign = "center";
-    const half = g.measureText(text).width / 2 + 6;
-    const hits = (yy: number) =>
-      placed.some((r) => x - half < r[2]! && x + half > r[0]! && yy - tall - 3 < r[3]! && yy + 6 > r[1]!);
-    let yy = y;
-    if (hits(yy)) {
-      yy = y + tall + 24;
-      if (hits(yy)) {
-        if (!force) return;
-        yy = y;
-      }
+  // How many of `placed` are galaxy names. They go in first, and no other label covers one.
+  let names = 0;
+  const hits = (box: number[], count: number) => {
+    for (let i = 0; i < count; i++) {
+      const r = placed[i]!;
+      if (box[0]! < r[2]! && box[2]! > r[0]! && box[1]! < r[3]! && box[3]! > r[1]!) return true;
     }
-    placed.push([x - half, yy - tall - 3, x + half, yy + 6]);
+    return false;
+  };
+  // Writes `text` at the first of `spots` that no other label is on. A spot is
+  // x, the baseline y, and whether x is the left end of the text, not its
+  // middle. With no spot free the label is left out, unless `force`: then it
+  // takes the first spot, moved down until it is off every galaxy name.
+  const label = (text: string, spots: [number, number, boolean?][], weight: number, tall: number, alpha: number, force = false) => {
+    g.font = `italic ${weight} ${tall}px ${palette.serif}`;
+    const width = g.measureText(text).width + 12;
+    const boxAt = ([x, y, left]: [number, number, boolean?]) => {
+      const from = left ? x - 6 : x - width / 2;
+      return [from, y - tall - 3, from + width, y + 6];
+    };
+    let spot = spots.find((s) => !hits(boxAt(s), placed.length));
+    if (!spot) {
+      if (!force) return;
+      spot = [...spots[0]!];
+      while (hits(boxAt(spot), names)) spot[1] += tall + 9;
+    }
+    placed.push(boxAt(spot));
+    g.textAlign = spot[2] ? "left" : "center";
     g.globalAlpha = 0.9; g.lineWidth = 4; g.lineJoin = "round"; g.strokeStyle = palette.ground;
-    g.strokeText(text, x, yy);
+    g.strokeText(text, spot[0], spot[1]);
     g.globalAlpha = alpha; g.fillStyle = palette.ink;
-    g.fillText(text, x, yy);
+    g.fillText(text, spot[0], spot[1]);
     g.globalAlpha = 1;
+  };
+  // A star's name goes above it, or below when that is taken.
+  const starLabel = (i: number, force = false) => {
+    const x = frame.x[i]!, y = frame.y[i]! - 16;
+    label(stars[i]!.title, [[x, y], [x, y + 40]], 600, 16, 1, force);
   };
 
   // From far away the galaxies are named; closer in, the constellations.
-  const wide = cam.dist > 900;
+  const wide = cam.dist > sky.wide;
+  if (wide) {
+    // A galaxy is always named: above it, else below it, else to its right,
+    // and above it after all when every one of those is taken.
+    galaxies.forEach((gal, i) => {
+      if (Number.isNaN(frame.gx[i]!)) return;
+      const x = frame.gx[i]!, y = frame.gy[i]!, r = gal.radius * frame.gs[i]!;
+      label(gal.project, [[x, y - r * 0.95 - 14], [x, y + r + 22], [x + r, y + 7, true]], 600, 21, 1, true);
+    });
+    names = placed.length;
+  }
   const named: number[] = [];
   if (marks.hover >= 0) named.push(marks.hover);
   if (marks.selected >= 0 && marks.selected !== marks.hover) named.push(marks.selected);
   for (const l of links) if (!named.includes(l)) named.push(l);
   named.forEach((i, k) => {
-    if (frame.on[i]) label(stars[i]!.title, frame.x[i]!, frame.y[i]! - 16, 600, 16, 1, k < 2);
+    if (frame.on[i]) starLabel(i, k < 2);
   });
-  if (wide) {
-    galaxies.forEach((gal, i) => {
-      if (Number.isNaN(frame.gx[i]!)) return;
-      label(gal.project, frame.gx[i]!, frame.gy[i]! - gal.radius * frame.gs[i]! * 0.95 - 14, 600, 21, 1);
-    });
-  } else {
+  if (!wide) {
     for (const c of constellations) {
       if (marks.focus !== null && c.project !== marks.focus) continue;
       const p = proj(c.x, c.y, c.z);
-      if (p && p[3] < cam.dist * 1.9) label(c.name, p[0], p[1], 500, 16, 0.85);
+      if (p && p[3] < cam.dist * 1.9) label(c.name, [[p[0], p[1]], [p[0], p[1] + 40]], 500, 16, 0.85);
     }
     if (marks.match) {
       let shown = 0;
       for (let i = 0; i < stars.length && shown < 10; i++) {
         if (frame.on[i] && marks.match[i] && !named.includes(i)) {
-          label(stars[i]!.title, frame.x[i]!, frame.y[i]! - 16, 600, 16, 1);
+          starLabel(i);
           shown++;
         }
       }

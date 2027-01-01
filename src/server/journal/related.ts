@@ -1,5 +1,5 @@
 // src/server/journal/related.ts
-import type { Indexer } from "../indexer";
+import type { Database } from "bun:sqlite";
 import type { EngineLike } from "../embeddings/service";
 import type { ChunkEmbeddingsRepo } from "../embeddings/chunks-repo";
 import { searchChunks, groupByNote } from "../embeddings/search";
@@ -19,7 +19,7 @@ export interface RelatedNote {
 export async function buildRelated(
   date: string,
   doc: JournalDoc,
-  _indexer: Indexer,
+  db: Database,
   engine: EngineLike,
   embeddings: ChunkEmbeddingsRepo,
 ): Promise<RelatedNote[]> {
@@ -32,9 +32,11 @@ export async function buildRelated(
     (h) => !h.note_path.startsWith("journal/"),
   );
   const grouped = groupByNote(hits, 5);
+  const titleOf = db.query<{ title: string | null }, [string]>("SELECT title FROM notes WHERE path = ?");
   return grouped.map((g) => ({
     path: g.note_path,
-    title: g.note_path.split("/").pop()?.replace(/\.md$/, "") ?? g.note_path,
+    // The note's own title; its file name when the index has none for it.
+    title: titleOf.get(g.note_path)?.title || (g.note_path.split("/").pop()?.replace(/\.md$/, "") ?? g.note_path),
     score: g.score,
   }));
 }

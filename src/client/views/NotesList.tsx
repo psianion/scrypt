@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api";
 import type { NoteMeta } from "../../shared/types";
+import { isGeneratedNotePath } from "../../server/note-filter";
 import { Dropzone } from "../components/Dropzone";
 import { SyncDot } from "../components/SyncDot";
 import { deriveProjectDocType } from "../components/FolderTree.helpers";
@@ -21,7 +22,10 @@ export function NotesList() {
   const vaultRevision = useStore((s) => s.vaultRevision);
 
   useEffect(() => {
-    api.notes.list().then(setNotes).catch(() => setNotes([]));
+    api.notes
+      .list()
+      .then((all) => setNotes(all.filter((n) => !isGeneratedNotePath(n.path))))
+      .catch(() => setNotes([]));
   }, [vaultRevision]);
 
   const filtered = useMemo(() => {
