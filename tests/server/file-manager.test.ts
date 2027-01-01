@@ -1,7 +1,7 @@
 // tests/server/file-manager.test.ts
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { FileManager } from "../../src/server/file-manager";
 
@@ -213,5 +213,45 @@ describe("watchFiles", () => {
     await Bun.sleep(500);
 
     expect(events.every((e) => e.path.endsWith(".md") && !e.path.includes(".scrypt"))).toBe(true);
+  });
+});
+
+describe("vault containment", () => {
+  // A file next to the vault, which "../" from the vault root would reach.
+  let outside: string;
+  let escape: string;
+
+  beforeEach(async () => {
+    outside = `${vaultPath}-outside.md`;
+    escape = `../${basename(outside)}`;
+    await Bun.write(outside, "secret");
+  });
+  afterEach(() => rmSync(outside, { force: true }));
+
+  test("readNote and readRaw do not read outside the vault", async () => {
+    expect(await fm.readNote(escape)).toBeNull();
+    expect(await fm.readRaw(escape)).toBeNull();
+    expect(await fm.readRaw(`notes/../../${basename(outside)}`)).toBeNull();
+  });
+
+  test("writeNote refuses a path outside the vault", async () => {
+    await expect(fm.writeNote(escape, "overwritten")).rejects.toThrow(
+      /outside the vault/,
+    );
+    expect(readFileSync(outside, "utf-8")).toBe("secret");
+  });
+
+  test("deleteNote refuses a path outside the vault", async () => {
+    await expect(fm.deleteNote(escape)).rejects.toThrow();
+    expect(existsSync(outside)).toBe(true);
+  });
+
+  test("a sibling folder that shares the vault's name prefix is outside", async () => {
+    expect(fm.isInsideVault(`../${basename(vaultPath)}-outside.md`)).toBe(false);
+  });
+
+  test("paths that stay inside still work, including '..' within the vault", async () => {
+    await fm.writeNote("notes/inbox/../kept.md", "Kept.");
+    expect((await fm.readNote("notes/kept.md"))!.content).toContain("Kept.");
   });
 });

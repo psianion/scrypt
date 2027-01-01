@@ -1,7 +1,7 @@
 // src/server/file-manager.ts
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir, rename, readdir } from "node:fs/promises";
-import { join, relative, dirname } from "node:path";
+import { join, relative, dirname, resolve, sep } from "node:path";
 import { parseFrontmatter, stringifyFrontmatter, mergeServerTimestamps } from "./parsers";
 import { toPosix } from "./paths";
 import type { Note, NoteMeta, FileEvent, IngestBlock } from "../shared/types";
@@ -43,8 +43,24 @@ export class FileManager {
     private scryptPath: string
   ) {}
 
+  /**
+   * Absolute path for a vault-relative note path, or null when it would land
+   * outside the vault ("../x", or an encoded "..%2F" the router has decoded).
+   */
+  private resolveInVault(path: string): string | null {
+    const root = resolve(this.vaultPath);
+    const full = join(root, path);
+    if (full !== root && !full.startsWith(root + sep)) return null;
+    return full;
+  }
+
+  isInsideVault(path: string): boolean {
+    return this.resolveInVault(path) !== null;
+  }
+
   async readNote(path: string): Promise<Note | null> {
-    const fullPath = join(this.vaultPath, path);
+    const fullPath = this.resolveInVault(path);
+    if (!fullPath) return null;
     const file = Bun.file(fullPath);
     if (!(await file.exists())) return null;
 
@@ -76,7 +92,8 @@ export class FileManager {
   }
 
   async readRaw(path: string): Promise<string | null> {
-    const absPath = join(this.vaultPath, path);
+    const absPath = this.resolveInVault(path);
+    if (!absPath) return null;
     const file = Bun.file(absPath);
     if (!(await file.exists())) return null;
     return await file.text();
@@ -87,7 +104,8 @@ export class FileManager {
     content: string,
     frontmatter?: Record<string, unknown>
   ): Promise<void> {
-    const fullPath = join(this.vaultPath, path);
+    const fullPath = this.resolveInVault(path);
+    if (!fullPath) throw new Error(`Path is outside the vault: ${path}`);
     await mkdir(dirname(fullPath), { recursive: true });
 
     let existingCreated: string | null = null;
@@ -107,9 +125,8 @@ export class FileManager {
   }
 
   async deleteNote(path: string): Promise<void> {
-    const fullPath = join(this.vaultPath, path);
-    const file = Bun.file(fullPath);
-    if (!(await file.exists())) {
+    const fullPath = this.resolveInVault(path);
+    if (!fullPath || !(await Bun.file(fullPath).exists())) {
       throw new Error(`File not found: ${path}`);
     }
 

@@ -117,6 +117,9 @@ export function notesRoutes(
 
   router.post("/api/notes", async (req) => {
     const body = await req.json() as { path: string; content: string; tags?: string[] };
+    if (!fm.isInsideVault(body.path)) {
+      return Response.json({ error: "Invalid path" }, { status: 400 });
+    }
     const existing = await fm.readNote(body.path);
     if (existing) return Response.json({ error: "Already exists" }, { status: 409 });
 
