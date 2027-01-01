@@ -149,7 +149,7 @@ export function notesRoutes(
       }
       const path = `${dir}/${slug}.md`;
       await fm.writeNote(path, body.content ?? "", { ...given, title, project, doc_type, slug });
-      await indexer.reindexNote(path);
+      await indexer.reindexNote(path, { embedInBackground: true });
       return Response.json({ path }, { status: 201 });
     }
 
@@ -165,7 +165,7 @@ export function notesRoutes(
     if (body.tags) frontmatter.tags = body.tags;
 
     await fm.writeNote(body.path, body.content, frontmatter);
-    await indexer.reindexNote(body.path);
+    await indexer.reindexNote(body.path, { embedInBackground: true });
     return Response.json({ path: body.path }, { status: 201 });
   });
 
@@ -178,7 +178,7 @@ export function notesRoutes(
     const frontmatter = { ...existing.frontmatter, ...body.frontmatter };
 
     await fm.writeNote(params.path, content, frontmatter);
-    await indexer.reindexNote(params.path);
+    await indexer.reindexNote(params.path, { embedInBackground: true });
     return Response.json({ path: params.path });
   });
 
@@ -200,7 +200,7 @@ export function notesRoutes(
         db,
         vaultDir,
         oldPath: params.path,
-        reindex: (path) => indexer.reindexNote(path),
+        reindex: (path) => indexer.reindexNote(path, { embedInBackground: true }),
       });
     });
   }

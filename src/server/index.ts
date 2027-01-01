@@ -34,6 +34,7 @@ import { createEngine } from "./embeddings/create-engine";
 import { EmbedClient, type WorkerLike } from "./embeddings/client";
 import { recoverPendingEmbeds } from "./embeddings/recovery";
 import { pruneOrphanChunks } from "./embeddings/prune";
+import { EmbedRetryQueue } from "./embeddings/retry";
 import { embedHealthRoutes } from "./api/health";
 import { syncRoutes } from "./api/sync";
 import { ProgressBus } from "./embeddings/progress";
@@ -148,12 +149,22 @@ export function createApp(config: AppConfig) {
     requestTimeoutMs: Number(process.env.SCRYPT_EMBED_TIMEOUT_MS ?? 300_000),
   });
 
+  const embedRetry = new EmbedRetryQueue({
+    vaultDir: config.vaultPath,
+    client: wave8EmbedClient,
+    log: (line) => console.log(line),
+  });
+
   const indexer = new Indexer(
     db,
     fm,
     process.env.SCRYPT_EMBED_DISABLE === "1"
       ? undefined
-      : { sections: wave8Sections, embedService: wave8EmbedClient },
+      : {
+          sections: wave8Sections,
+          embedService: wave8EmbedClient,
+          onEmbedFailed: (path) => embedRetry.add(path),
+        },
   );
   indexer.setIndexScheduler(indexNoteScheduler);
   const ws = new WebSocketManager();
@@ -346,7 +357,9 @@ export function createApp(config: AppConfig) {
     activity,
     ingestRouter,
     embedClient: wave8EmbedClient,
+    embedRetry,
     stop: () => {
+      embedRetry.stop();
       autocommit?.stop();
       snapshotScheduler.stop();
       indexer.dispose();
@@ -406,6 +419,7 @@ if (import.meta.main) {
           vaultDir: config.vaultPath,
           client: app.embedClient,
           log: (line) => console.log(line),
+          onFail: (path) => app.embedRetry.add(path),
         }),
       )
       .catch((err) => {

@@ -19,6 +19,8 @@ export interface RecoveryOptions {
   vaultDir: string;
   client: EmbedderLike;
   log: (line: string) => void;
+  /** Told about each note whose embedding failed, so it can be tried again. */
+  onFail?: (path: string) => void;
   // Yield to the event loop after this many enqueues so the API can
   // come up immediately even on a vault with thousands of files.
   yieldEvery?: number;
@@ -70,6 +72,7 @@ export async function recoverPendingEmbeds(
       } catch (err) {
         failed += 1;
         opts.log(`embed-recover-fail ${relPath}: ${(err as Error).message}`);
+        opts.onFail?.(relPath);
       }
     } catch (err) {
       failed += 1;

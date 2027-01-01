@@ -132,6 +132,25 @@ export class ChunkEmbeddingsRepo {
     return (row?.n ?? 0) > 0;
   }
 
+  /**
+   * The vector already stored for this exact chunk text in the note, under
+   * any chunk id. Chunk ids shift when headings move; the text, and so the
+   * vector, often does not.
+   */
+  findVectorByHash(
+    notePath: string,
+    model: string,
+    contentHash: string,
+  ): Float32Array | null {
+    const row = this.db
+      .query<{ vector: Uint8Array; dims: number }, [string, string, string]>(
+        `SELECT vector, dims FROM note_chunk_embeddings
+         WHERE note_path = ? AND model = ? AND content_hash = ? LIMIT 1`,
+      )
+      .get(notePath, model, contentHash);
+    return row ? fromBlob(row.vector, row.dims) : null;
+  }
+
   listByNote(notePath: string, model: string): ChunkEmbeddingRow[] {
     const rows = this.db
       .query<RawRow, [string, string]>(
