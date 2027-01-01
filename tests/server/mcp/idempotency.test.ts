@@ -38,6 +38,37 @@ describe("Idempotency", () => {
     expect(caught).toMatchObject({ code: MCP_ERROR.IDEMPOTENCY_MISMATCH });
   });
 
+  test("the same call sent again while the first is running runs once", async () => {
+    let calls = 0;
+    const exec = async () => {
+      await Bun.sleep(5);
+      return { n: ++calls };
+    };
+    const both = await Promise.all([
+      idem.runCached("create_note", "tag-3", exec),
+      idem.runCached("create_note", "tag-3", exec),
+    ]);
+    expect(both).toEqual([{ n: 1 }, { n: 1 }]);
+  });
+
+  test("another tool cannot use the tag of a running call", async () => {
+    const first = idem.runCached("create_note", "tag-4", async () => {
+      await Bun.sleep(5);
+      return { ok: true };
+    });
+    const second = idem.runCached("add_edge", "tag-4", async () => ({}));
+    await expect(second).rejects.toMatchObject({ code: MCP_ERROR.IDEMPOTENCY_MISMATCH });
+    await first;
+  });
+
+  test("a call that failed can be sent again", async () => {
+    const failing = idem.runCached("create_note", "tag-5", async () => {
+      throw new Error("disk full");
+    });
+    await expect(failing).rejects.toThrow("disk full");
+    expect(await idem.runCached("create_note", "tag-5", async () => ({ ok: true }))).toEqual({ ok: true });
+  });
+
   test("sweepExpired removes rows older than the cutoff", () => {
     const now = Date.now();
     const insert = db.prepare(
